@@ -114,4 +114,14 @@
     <string name="update_download_failed_format">Download failed: %1$s</string>
     <string name="update_install_failed">The installation failed: %1$s</string>
     <string name="update_no_apk">The latest release does not include an APK file.</string>
+    <string name="translations_action_uninstall">Uninstall</string>
+    <string name="translations_uninstall_title">Uninstall?</string>
+    <string name="translations_uninstall_text_message">This removes the translated text files from the game folder. Your own auto-generated translations are kept.</string>
+    <string name="translations_uninstall_texture_message">This deletes the whole texture translation folder of the game.</string>
+    <string name="translations_uninstall_confirm">Uninstall</string>
+    <string name="translations_uninstalling">Uninstalling…</string>
+    <string name="translations_uninstall_done_format">Uninstalled: %1$d files removed.</string>
+    <string name="translations_uninstall_nothing">There is nothing to uninstall.</string>
+    <string name="translations_texture_unavailable">There is no texture pack for Android published yet.</string>
+    <string name="translations_texture_cleaned">The previous textures were removed first, so only the new ones remain.</string>
 </resources>

@@ -139,11 +139,26 @@ public class CustomContextWrapper extends ContextWrapper {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public Display getDisplay() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return this.fusionContext.getDisplay();
         }
-        return null;
+        // Before Android 11 the framework itself calls getDisplay() on the activity (PhoneWindow.generateDecor ->
+        // DecorContext) and fails with "display must not be null" if we return null, so the game could not start on
+        // Android 10. WindowManager.getDefaultDisplay() is available on every version.
+        try {
+            android.view.WindowManager windowManager =
+                    (android.view.WindowManager) this.fusionContext.getSystemService(Context.WINDOW_SERVICE);
+            if (windowManager != null && windowManager.getDefaultDisplay() != null) {
+                return windowManager.getDefaultDisplay();
+            }
+        } catch (Exception e) {
+            Log.w("CustomContextWrapper", "WindowManager display lookup failed", e);
+        }
+        android.hardware.display.DisplayManager displayManager =
+                (android.hardware.display.DisplayManager) this.fusionContext.getSystemService(Context.DISPLAY_SERVICE);
+        return displayManager != null ? displayManager.getDisplay(Display.DEFAULT_DISPLAY) : null;
     }
 
     @Override

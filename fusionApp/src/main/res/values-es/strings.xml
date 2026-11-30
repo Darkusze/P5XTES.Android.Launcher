@@ -110,4 +110,14 @@
     <string name="update_download_failed_format">Error en la descarga: %1$s</string>
     <string name="update_install_failed">La instalación falló: %1$s</string>
     <string name="update_no_apk">La última versión publicada no incluye un archivo APK.</string>
+    <string name="translations_action_uninstall">Desinstalar</string>
+    <string name="translations_uninstall_title">¿Desinstalar?</string>
+    <string name="translations_uninstall_text_message">Se borrarán de la carpeta del juego los archivos de la traducción de texto. Tus propias traducciones generadas automáticamente se conservan.</string>
+    <string name="translations_uninstall_texture_message">Se borrará toda la carpeta de la traducción de texturas del juego.</string>
+    <string name="translations_uninstall_confirm">Desinstalar</string>
+    <string name="translations_uninstalling">Desinstalando…</string>
+    <string name="translations_uninstall_done_format">Desinstalado: se eliminaron %1$d archivos.</string>
+    <string name="translations_uninstall_nothing">No hay nada que desinstalar.</string>
+    <string name="translations_texture_unavailable">Todavía no hay un paquete de texturas para Android publicado.</string>
+    <string name="translations_texture_cleaned">Primero se eliminaron las texturas anteriores, así que solo quedan las nuevas.</string>
 </resources>

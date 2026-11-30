@@ -135,12 +135,26 @@
                     android:layout_marginTop="8dp"
                     android:visibility="gone" />
 
-                <Button
-                    android:id="@+id/text_button"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/translations_action_download" />
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/text_button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/translations_action_download" />
+
+                    <Button
+                        android:id="@+id/text_uninstall"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/translations_action_uninstall" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout
@@ -176,12 +190,26 @@
                     android:layout_marginTop="8dp"
                     android:visibility="gone" />
 
-                <Button
-                    android:id="@+id/texture_button"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/translations_action_download" />
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/texture_button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/translations_action_download" />
+
+                    <Button
+                        android:id="@+id/texture_uninstall"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/translations_action_uninstall" />
+                </LinearLayout>
             </LinearLayout>
 
             <TextView

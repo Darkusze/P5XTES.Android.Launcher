@@ -15,13 +15,17 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -64,14 +68,16 @@ public class TranslationsActivity extends AppCompatActivity {
         final TextView status;
         final ProgressBar progress;
         final Button button;
+        final Button uninstall;   // null for the base package
         final View card;
 
-        Section(Kind kind, View card, TextView status, ProgressBar progress, Button button) {
+        Section(Kind kind, View card, TextView status, ProgressBar progress, Button button, Button uninstall) {
             this.kind = kind;
             this.card = card;
             this.status = status;
             this.progress = progress;
             this.button = button;
+            this.uninstall = uninstall;
         }
     }
 
@@ -101,9 +107,9 @@ public class TranslationsActivity extends AppCompatActivity {
         retryButton = findViewById(R.id.translations_retry);
         retryButton.setOnClickListener(v -> checkLatest());
 
-        sections.put(Kind.BUNDLE, bindSection(Kind.BUNDLE, R.id.bundle_card, R.id.bundle_status, R.id.bundle_progress, R.id.bundle_button));
-        sections.put(Kind.TEXT, bindSection(Kind.TEXT, R.id.text_card, R.id.text_status, R.id.text_progress, R.id.text_button));
-        sections.put(Kind.TEXTURE, bindSection(Kind.TEXTURE, R.id.texture_card, R.id.texture_status, R.id.texture_progress, R.id.texture_button));
+        sections.put(Kind.BUNDLE, bindSection(Kind.BUNDLE, R.id.bundle_card, R.id.bundle_status, R.id.bundle_progress, R.id.bundle_button, 0));
+        sections.put(Kind.TEXT, bindSection(Kind.TEXT, R.id.text_card, R.id.text_status, R.id.text_progress, R.id.text_button, R.id.text_uninstall));
+        sections.put(Kind.TEXTURE, bindSection(Kind.TEXTURE, R.id.texture_card, R.id.texture_status, R.id.texture_progress, R.id.texture_button, R.id.texture_uninstall));
 
         bindCustomization();
         checkLatest();
@@ -114,6 +120,7 @@ public class TranslationsActivity extends AppCompatActivity {
         super.onResume();
         // Storage access may have just been granted, or the text pack changed.
         refreshCustomization();
+        refreshUninstallButtons();
     }
 
     @Override
@@ -122,11 +129,16 @@ public class TranslationsActivity extends AppCompatActivity {
         executor.shutdownNow();
     }
 
-    private Section bindSection(Kind kind, int cardId, int statusId, int progressId, int buttonId) {
+    private Section bindSection(Kind kind, int cardId, int statusId, int progressId, int buttonId, int uninstallId) {
+        Button uninstallButton = uninstallId == 0 ? null : findViewById(uninstallId);
         Section section = new Section(kind, findViewById(cardId), findViewById(statusId), findViewById(progressId),
-                findViewById(buttonId));
+                findViewById(buttonId), uninstallButton);
         section.button.setOnClickListener(v -> install(kind));
         section.button.setEnabled(false);
+        if (uninstallButton != null) {
+            uninstallButton.setOnClickListener(v -> confirmUninstall(kind));
+            uninstallButton.setEnabled(false);
+        }
         return section;
     }
 
@@ -178,7 +190,8 @@ public class TranslationsActivity extends AppCompatActivity {
             }
 
             if (asset == null) {
-                section.status.setText(R.string.translations_not_found);
+                section.status.setText(section.kind == Kind.TEXTURE
+                        ? R.string.translations_texture_unavailable : R.string.translations_not_found);
                 section.button.setEnabled(false);
                 section.button.setText(R.string.translations_action_download);
                 continue;
@@ -195,6 +208,7 @@ public class TranslationsActivity extends AppCompatActivity {
             section.button.setText(upToDate ? R.string.translations_action_reinstall : R.string.translations_action_download);
             section.button.setEnabled(!busy);
         }
+        refreshUninstallButtons();
     }
 
     private void install(Kind kind) {
@@ -210,6 +224,7 @@ public class TranslationsActivity extends AppCompatActivity {
         busy = true;
         Section section = sections.get(kind);
         for (Section s : sections.values()) s.button.setEnabled(false);
+        refreshUninstallButtons();
         section.progress.setVisibility(View.VISIBLE);
         section.progress.setIndeterminate(true);
         messageView.setText(R.string.translations_starting_download);
@@ -217,9 +232,9 @@ public class TranslationsActivity extends AppCompatActivity {
         File bepInExDir = Utilities.getExternalFusionCoreDirectory(targetPackage, "BepInEx");
         executor.execute(() -> {
             try {
-                String keepExisting = kind == Kind.BUNDLE ? "config/" : null;
-                TranslationInstaller.InstallResult result = TranslationInstaller.downloadAndInstall(
-                        asset, bepInExDir, getCacheDir(), keepExisting, new TranslationInstaller.Listener() {
+                List<String> previousFiles = kind == Kind.TEXT ? readManifest(kind) : null;
+                TranslationInstaller.InstallResult result = TranslationInstaller.install(
+                        kind, asset, bepInExDir, getCacheDir(), previousFiles, new TranslationInstaller.Listener() {
                             @Override
                             public void onDownloadProgress(long downloaded, long total) {
                                 runOnUiThread(() -> showProgress(section, downloaded, total));
@@ -235,9 +250,16 @@ public class TranslationsActivity extends AppCompatActivity {
                         });
 
                 prefs.edit().putString(prefKey(kind), asset.name()).apply();
+                if (kind == Kind.TEXT) {
+                    // remembered so an update can drop files the new pack no longer has, and so uninstall is exact
+                    prefs.edit().putString(manifestKey(kind), String.join("\n", result.paths())).apply();
+                }
 
                 String done = getString(R.string.translations_done_format,
                         result.files(), String.join(", ", result.topLevelFolders()));
+                if (result.replacedOld()) {
+                    done += " " + getString(R.string.translations_texture_cleaned);
+                }
                 if (kind == Kind.TEXT) {
                     // The pack overwrites General.txt, _Substitutions.txt and UI.txt with the defaults.
                     try {
@@ -257,6 +279,81 @@ public class TranslationsActivity extends AppCompatActivity {
                 runOnUiThread(() -> finishInstall(section, getString(R.string.translations_error_format, describe(e))));
             }
         });
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Uninstall
+    // ------------------------------------------------------------------------------------------------
+
+    private boolean installedOnDisk(Kind kind) {
+        return hasStorageAccess() && TranslationInstaller.isInstalled(kind, new File(bepInExPath()));
+    }
+
+    private void refreshUninstallButtons() {
+        for (Section section : sections.values()) {
+            if (section.uninstall == null) continue;
+            section.uninstall.setEnabled(!busy && installedOnDisk(section.kind));
+        }
+    }
+
+    private String manifestKey(Kind kind) {
+        return "files:" + targetPackage + "." + kind.name();
+    }
+
+    private List<String> readManifest(Kind kind) {
+        String raw = prefs.getString(manifestKey(kind), "");
+        return raw.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(raw.split("\n")));
+    }
+
+    private void confirmUninstall(Kind kind) {
+        if (busy) return;
+        if (!installedOnDisk(kind)) {
+            messageView.setText(R.string.translations_uninstall_nothing);
+            refreshUninstallButtons();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.translations_uninstall_title)
+                .setMessage(kind == Kind.TEXTURE
+                        ? R.string.translations_uninstall_texture_message
+                        : R.string.translations_uninstall_text_message)
+                .setPositiveButton(R.string.translations_uninstall_confirm, (dialog, which) -> uninstall(kind))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void uninstall(Kind kind) {
+        if (busy) return;
+        if (!hasStorageAccess()) {
+            Toast.makeText(this, R.string.translations_storage_required, Toast.LENGTH_LONG).show();
+            requestStorageAccess();
+            return;
+        }
+
+        busy = true;
+        for (Section s : sections.values()) s.button.setEnabled(false);
+        refreshUninstallButtons();
+        messageView.setText(R.string.translations_uninstalling);
+
+        File bepInExDir = new File(bepInExPath());
+        List<String> manifest = readManifest(kind);
+        executor.execute(() -> {
+            try {
+                int removed = TranslationInstaller.uninstall(kind, bepInExDir, manifest);
+                prefs.edit().remove(prefKey(kind)).remove(manifestKey(kind)).apply();
+                runOnUiThread(() -> finishUninstall(getString(R.string.translations_uninstall_done_format, removed)));
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to uninstall " + kind, e);
+                runOnUiThread(() -> finishUninstall(getString(R.string.translations_error_format, describe(e))));
+            }
+        });
+    }
+
+    private void finishUninstall(String message) {
+        busy = false;
+        messageView.setText(message);
+        if (checked) refreshSections(); else refreshUninstallButtons();
+        refreshCustomization();   // name / ID options depend on the text pack being installed
     }
 
     private void showProgress(Section section, long downloaded, long total) {
