@@ -68,6 +68,21 @@ public final class GlobalMetadata {
         }
     }
 
+    /**
+     * Like {@link #hasValidOverride(String)}, but also rejects an override that was installed before
+     * the game's current build. A decrypted metadata dumped from game version N does not match the
+     * libil2cpp.so of version N+1, and using it makes Il2CppInterop generation fail.
+     */
+    public static boolean hasCurrentOverride(String packageName, ApplicationInfo gameInfo) {
+        if (!hasValidOverride(packageName)) return false;
+        long gameModified = Utilities.gameLastModified(gameInfo);
+        boolean current = getOverrideFile(packageName).lastModified() >= gameModified;
+        if (!current) {
+            Log.w(TAG, "Ignoring global-metadata override older than the installed game build");
+        }
+        return current;
+    }
+
     public static boolean installOverride(InputStream source, String packageName) throws IOException {
         File target = getOverrideFile(packageName);
         File parent = target.getParentFile();

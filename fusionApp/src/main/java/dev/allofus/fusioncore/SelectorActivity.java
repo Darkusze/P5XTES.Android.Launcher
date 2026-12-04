@@ -459,11 +459,12 @@ public class SelectorActivity extends AppCompatActivity {
         if (FusionSettings.getUseIl2Cpp2Mono(this, packageName)) {
             return false;
         }
-        if (GlobalMetadata.hasValidOverride(packageName)) {
-            return false;
-        }
         try {
-            if (!GlobalMetadata.isEncrypted(getPackageManager().getApplicationInfo(packageName, 0))) {
+            ApplicationInfo gameInfo = getPackageManager().getApplicationInfo(packageName, 0);
+            if (!GlobalMetadata.isEncrypted(gameInfo)) {
+                return false;
+            }
+            if (GlobalMetadata.hasCurrentOverride(packageName, gameInfo)) {
                 return false;
             }
         } catch (PackageManager.NameNotFoundException e) {

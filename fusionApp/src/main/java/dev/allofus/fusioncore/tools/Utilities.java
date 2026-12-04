@@ -140,15 +140,72 @@ public class Utilities {
         }
     }
 
-    public static boolean copyAssets(ApplicationInfo gameInfo, File outputFolder) {
-        File marker = new File(outputFolder, ".fusion_copied");
-        if (marker.isFile()) {
-            return true;
-        }
-
+    private static List<String> gameApks(ApplicationInfo gameInfo) {
         List<String> apks = new ArrayList<>();
         if (gameInfo.sourceDir != null) apks.add(gameInfo.sourceDir);
         if (gameInfo.splitSourceDirs != null) Collections.addAll(apks, gameInfo.splitSourceDirs);
+        return apks;
+    }
+
+    /**
+     * Fingerprint of the installed game build: file name, size and modification time of every APK.
+     * It changes whenever the game is updated or reinstalled, so data copied out of an older build
+     * (global-metadata.dat, globalgamemanagers, ...) can be detected as stale.
+     */
+    public static String gameStamp(ApplicationInfo gameInfo) {
+        StringBuilder sb = new StringBuilder();
+        for (String apk : gameApks(gameInfo)) {
+            File f = new File(apk);
+            sb.append(f.getName()).append('|').append(f.length()).append('|').append(f.lastModified()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Latest modification time among the game's APKs (0 if unknown). */
+    public static long gameLastModified(ApplicationInfo gameInfo) {
+        long latest = 0L;
+        for (String apk : gameApks(gameInfo)) {
+            latest = Math.max(latest, new File(apk).lastModified());
+        }
+        return latest;
+    }
+
+    private static String readMarker(File marker) {
+        try (InputStream in = new java.io.FileInputStream(marker)) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * True when the copy of the game's assets in {@code outputFolder} does not belong to the game
+     * build that is installed now (never copied, copied by an older launcher version that did not
+     * record a fingerprint, or copied from a previous game version).
+     */
+    public static boolean isAssetCopyStale(ApplicationInfo gameInfo, File outputFolder) {
+        File marker = new File(outputFolder, ".fusion_copied");
+        if (!marker.isFile()) return true;
+        return !gameStamp(gameInfo).equals(readMarker(marker));
+    }
+
+    public static boolean copyAssets(ApplicationInfo gameInfo, File outputFolder) {
+        File marker = new File(outputFolder, ".fusion_copied");
+        if (marker.isFile()) {
+            if (!isAssetCopyStale(gameInfo, outputFolder)) {
+                return true;
+            }
+            // The game was updated (or the marker comes from an older launcher): everything copied
+            // from the previous build is invalid, including global-metadata.dat, which must match
+            // libil2cpp.so exactly. Start from an empty folder.
+            Log.i(TAG, "Game build changed, discarding old asset copy at " + outputFolder.getAbsolutePath());
+            if (!deleteRecursive(outputFolder)) {
+                Log.e(TAG, "Failed to delete stale asset copy at " + outputFolder.getAbsolutePath());
+                return false;
+            }
+        }
+
+        List<String> apks = gameApks(gameInfo);
 
         String outputRoot;
         try {
@@ -191,12 +248,10 @@ public class Utilities {
             }
         }
 
-        try {
-            if (!marker.createNewFile()) {
-                Log.w(TAG, "Failed to create asset copy marker: " + marker.getAbsolutePath());
-            }
+        try (FileOutputStream out = new FileOutputStream(marker, false)) {
+            out.write(gameStamp(gameInfo).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
-            Log.w(TAG, "Failed to create asset copy marker", e);
+            Log.w(TAG, "Failed to write asset copy marker " + marker.getAbsolutePath(), e);
         }
         Log.i(TAG, "Successfully copied " + copied + " Unity Data assets to: " + outputFolder.getAbsolutePath());
         return true;

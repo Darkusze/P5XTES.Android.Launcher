@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.database.Cursor;
 import android.net.Uri;
@@ -381,8 +382,8 @@ public class BootstrapActivity extends AppCompatActivity {
         return map;
     }
 
-    private void applyGlobalMetadataOverride(String targetPackage, File copiedData) {
-        if (!GlobalMetadata.hasValidOverride(targetPackage)) {
+    private void applyGlobalMetadataOverride(String targetPackage, ApplicationInfo gameInfo, File copiedData) {
+        if (!GlobalMetadata.hasCurrentOverride(targetPackage, gameInfo)) {
             return;
         }
         File target = new File(copiedData, "Managed/Metadata/" + GlobalMetadata.FILE_NAME);
@@ -450,12 +451,20 @@ public class BootstrapActivity extends AppCompatActivity {
         setPhaseStatus(getString(R.string.bootstrap_status_copy_assets));
         File Assets = new File(dataOnSdCard, "Assets");
         File PersistentData = new File(dataOnSdCard, "PersistentData");
-        boolean copied = Utilities.copyAssets(gameContext.getApplicationInfo(), Assets);
+        ApplicationInfo gameInfo = gameContext.getApplicationInfo();
+        if (Utilities.isAssetCopyStale(gameInfo, Assets)) {
+            // New install or game update: the interop assemblies BepInEx generated from the previous
+            // build must not be reused with the new libil2cpp.so / global-metadata.dat.
+            Log.i(TAG, "Game build changed, clearing generated interop assemblies and caches");
+            Utilities.deleteRecursive(new File(bepInExDir, "interop"));
+            Utilities.deleteRecursive(new File(bepInExDir, "cache"));
+        }
+        boolean copied = Utilities.copyAssets(gameInfo, Assets);
         if (!copied) {
             Log.e(TAG, "Failed to copy Unity Data assets! BepInEx may not work correctly.");
         }
         File copiedData = new File(Assets, "bin/Data");
-        applyGlobalMetadataOverride(targetPackage, copiedData);
+        applyGlobalMetadataOverride(targetPackage, gameInfo, copiedData);
         File DeobfuscationDir = new File(bepInExDir, "Deobfuscation");
         setPhaseStatus(getString(R.string.bootstrap_status_detecting_version));
         String version = UnityUtils.TryGetVersion(copiedData);
