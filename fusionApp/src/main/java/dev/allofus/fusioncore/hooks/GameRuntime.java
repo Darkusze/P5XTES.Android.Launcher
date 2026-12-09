@@ -15,12 +15,15 @@ import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -322,6 +325,78 @@ public final class GameRuntime {
             }
         }
 
+        /**
+         * Keeps the game's Resources configuration/metrics aligned with the host activity's window (e.g. after
+         * rotating from BootstrapActivity's locked portrait to the game's landscape).
+         */
+        @SuppressWarnings("deprecation")
+        private void syncGameResourcesConfiguration(Context fusionBase) {
+            if (fusionBase == null) return;
+            try {
+                android.content.res.Resources fusionRes = fusionBase.getResources();
+                android.content.res.Resources gameRes = gameContext.getResources();
+                android.content.res.Configuration targetConfig = fusionRes.getConfiguration();
+                if (!targetConfig.equals(gameRes.getConfiguration())) {
+                    gameRes.updateConfiguration(targetConfig, fusionRes.getDisplayMetrics());
+                }
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not sync game resources configuration", t);
+            }
+        }
+
+        /**
+         * Ensures WindowManager windows added by the game activity report the host package name rather than
+         * the virtual game package. Otherwise Android's GameManagerService/GOS compat scaling (e.g. 0.75x on
+         * Samsung devices) shrinks the window compat frame while the host process renders SurfaceView at 1.0x,
+         * cropping and zooming the game.
+         */
+        private void wrapActivityWindowManager(Activity activity, String hostPackage, String gamePackage) {
+            Window window = activity.getWindow();
+            if (window != null) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                if (attrs != null && (attrs.packageName == null || gamePackage.equals(attrs.packageName))) {
+                    attrs.packageName = hostPackage;
+                }
+            }
+            wrapWindowManagerField(Activity.class, activity, "mWindowManager", hostPackage, gamePackage);
+            if (window != null) {
+                wrapWindowManagerField(Window.class, window, "mWindowManager", hostPackage, gamePackage);
+            }
+        }
+
+        private void wrapWindowManagerField(Class<?> ownerClass, Object target, String fieldName,
+                                            String hostPackage, String gamePackage) {
+            try {
+                Field field = ownerClass.getDeclaredField(fieldName);
+                field.setAccessible(true);
+                Object current = field.get(target);
+                if (!(current instanceof WindowManager originalWm) || Proxy.isProxyClass(current.getClass())) {
+                    return;
+                }
+                WindowManager proxy = (WindowManager) Proxy.newProxyInstance(
+                        WindowManager.class.getClassLoader(),
+                        new Class<?>[] {WindowManager.class},
+                        (p, method, args) -> {
+                            String name = method.getName();
+                            if (("addView".equals(name) || "updateViewLayout".equals(name))
+                                    && args != null && args.length >= 2
+                                    && args[1] instanceof WindowManager.LayoutParams lp) {
+                                if (lp.packageName == null || gamePackage.equals(lp.packageName)) {
+                                    lp.packageName = hostPackage;
+                                }
+                            }
+                            try {
+                                return method.invoke(originalWm, args);
+                            } catch (InvocationTargetException e) {
+                                throw e.getCause();
+                            }
+                        });
+                field.set(target, proxy);
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not wrap " + ownerClass.getSimpleName() + "." + fieldName, t);
+            }
+        }
+
         private void prepare(Activity activity) {
             Intent target = pendingIntents.remove(activity);
             if (target == null) return;
@@ -331,11 +406,13 @@ public final class GameRuntime {
                 Field base = ContextWrapper.class.getDeclaredField("mBase");
                 base.setAccessible(true);
                 base.set(activity, new CustomContextWrapper(gameContext, fusionBase));
+                wrapActivityWindowManager(activity, fusionBase.getPackageName(), gameContext.getPackageName());
                 if (gameApplication != null) {
                     Field application = Activity.class.getDeclaredField("mApplication");
                     application.setAccessible(true);
                     application.set(activity, gameApplication);
                 }
+                syncGameResourcesConfiguration(fusionBase);
                 Field resources = ContextThemeWrapper.class.getDeclaredField("mResources");
                 resources.setAccessible(true);
                 // Pin the activity to the game's own Resources. With null, ContextThemeWrapper rebuilds them
@@ -574,7 +651,12 @@ public final class GameRuntime {
         }
         @Override public void callActivityOnResume(Activity activity) {
             boolean game = gameActivities.contains(activity);
-            if (game) InstrumentationHooks.applyTargetOrientation(activity);
+            if (game) {
+                InstrumentationHooks.applyTargetOrientation(activity);
+                if (activity.getBaseContext() instanceof CustomContextWrapper wrapper) {
+                    syncGameResourcesConfiguration(wrapper.getOriginalActivity());
+                }
+            }
             original.callActivityOnResume(activity);
             if (game) {
                 // The game's own onResume may have changed the orientation: put ours back and keep watching.
@@ -605,6 +687,9 @@ public final class GameRuntime {
             Runnable watcher = new Runnable() {
                 @Override public void run() {
                     InstrumentationHooks.enforceTargetOrientation(activity);
+                    if (activity.getBaseContext() instanceof CustomContextWrapper wrapper) {
+                        syncGameResourcesConfiguration(wrapper.getOriginalActivity());
+                    }
                     orientationHandler.postDelayed(this, ORIENTATION_WATCH_INTERVAL_MS);
                 }
             };

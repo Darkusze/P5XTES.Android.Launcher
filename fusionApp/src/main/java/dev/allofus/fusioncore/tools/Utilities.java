@@ -60,6 +60,15 @@ public class Utilities {
                 insetRight = insets.getSystemWindowInsetRight();
             }
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                insetTop = Math.max(insetTop, cutout.getSafeInsetTop());
+                insetBottom = Math.max(insetBottom, cutout.getSafeInsetBottom());
+                insetLeft = Math.max(insetLeft, cutout.getSafeInsetLeft());
+                insetRight = Math.max(insetRight, cutout.getSafeInsetRight());
+            }
+
             v.setPadding(
                     basePadding + insetLeft,
                     basePadding + insetTop,
