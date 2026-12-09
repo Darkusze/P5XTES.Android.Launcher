@@ -1,5 +1,194 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+<!--
+    P5X visual system.
+    Identity: Persona 5: The Phantom X. Charcoal black, phantom red, warning gold,
+    condensed italic display type and hard diagonal cuts. No purple or cyan.
+-->
+<style name="P5XTheme.Base" parent="Theme.Material3.Dark.NoActionBar">
+    <!-- Core palette -->
+    <item name="colorPrimary">@color/p5x_red</item>
+    <item name="colorOnPrimary">@color/p5x_white</item>
+    <item name="colorPrimaryContainer">@color/p5x_red_dark</item>
+    <item name="colorOnPrimaryContainer">@color/p5x_white</item>
+    <item name="colorSecondary">@color/p5x_gold</item>
+    <item name="colorOnSecondary">@color/p5x_black</item>
+    <item name="colorSecondaryContainer">@color/p5x_surface_high</item>
+    <item name="colorOnSecondaryContainer">@color/p5x_gold</item>
+    <item name="colorTertiary">@color/p5x_gold</item>
+    <item name="colorOnTertiary">@color/p5x_black</item>
+    <item name="colorError">@color/p5x_red</item>
+    <item name="colorOnError">@color/p5x_white</item>
+    <item name="colorErrorContainer">@color/p5x_red_dark</item>
+    <item name="colorOnErrorContainer">@color/p5x_white</item>
+
+    <!-- Surfaces -->
+    <item name="colorSurface">@color/p5x_black</item>
+    <item name="colorOnSurface">@color/p5x_white</item>
+    <item name="colorSurfaceVariant">@color/p5x_surface</item>
+    <item name="colorOnSurfaceVariant">@color/p5x_text_secondary</item>
+    <item name="colorSurfaceContainerLowest">@color/p5x_black_deep</item>
+
+    <item name="colorSurfaceContainerLow">@color/p5x_surface</item>
+    <item name="colorSurfaceContainer">@color/p5x_surface</item>
+    <item name="colorSurfaceContainerHigh">@color/p5x_surface_high</item>
+    <item name="colorSurfaceContainerHighest">@color/p5x_surface_high</item>
+    <!-- colorSurfaceTint removed: that attr does not exist in Material 1.14.0 -->
+    <item name="colorOutline">@color/p5x_outline_strong</item>
+    <item name="colorOutlineVariant">@color/p5x_outline</item>
+
+    <!-- Controls and legacy attrs -->
+    <item name="colorControlActivated">@color/p5x_red</item>
+    <item name="colorControlNormal">@color/p5x_text_secondary</item>
+    <item name="colorControlHighlight">@color/p5x_red_soft</item>
+    <item name="colorSwitchThumbNormal">@color/p5x_text_muted</item>
+    <item name="android:colorAccent">@color/p5x_red</item>
+    <item name="android:colorControlActivated">@color/p5x_red</item>
+    <item name="android:colorControlNormal">@color/p5x_text_secondary</item>
+    <item name="android:colorBackground">@color/p5x_black</item>
+    <item name="android:windowBackground">@color/p5x_black</item>
+    <item name="android:textColorPrimary">@color/p5x_white</item>
+    <item name="android:textColorSecondary">@color/p5x_text_secondary</item>
+    <item name="android:textColorTertiary">@color/p5x_text_muted</item>
+    <item name="android:textColorHint">@color/p5x_text_muted</item>
+    <item name="android:fontFamily">sans-serif</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+    <item name="android:statusBarColor">@color/p5x_black</item>
+    <item name="android:navigationBarColor">@color/p5x_black</item>
+    <item name="android:enforceStatusBarContrast">false</item>
+    <item name="android:enforceNavigationBarContrast">false</item>
+
+    <!-- Component defaults -->
+    <item name="materialButtonStyle">@style/Widget.P5X.Button</item>
+    <item name="materialCardViewStyle">@style/Widget.P5X.Card</item>
+</style>
+
+<style name="P5XTheme" parent="P5XTheme.Base" />
+
+<style name="Widget.P5X.Button" parent="Widget.Material3.Button">
+    <item name="android:textAppearance">@style/TextAppearance.P5X.Button</item>
+    <item name="android:minHeight">48dp</item>
+    <item name="cornerRadius">6dp</item>
+</style>
+
+<style name="Widget.P5X.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+    <item name="android:textAppearance">@style/TextAppearance.P5X.Button</item>
+    <item name="android:minHeight">48dp</item>
+    <item name="cornerRadius">6dp</item>
+    <item name="strokeColor">@color/p5x_outline_strong</item>
+    <item name="android:textColor">@color/p5x_text_secondary</item>
+</style>
+
+<style name="Widget.P5X.Button.Outlined.Gold" parent="Widget.P5X.Button.Outlined">
+    <item name="strokeColor">@color/p5x_gold</item>
+    <item name="android:textColor">@color/p5x_gold</item>
+</style>
+
+<style name="Widget.P5X.Button.Outlined.Danger" parent="Widget.P5X.Button.Outlined">
+    <item name="strokeColor">@color/p5x_red</item>
+    <item name="android:textColor">@color/p5x_white</item>
+</style>
+
+<style name="Widget.P5X.Card" parent="Widget.Material3.CardView.Filled">
+    <item name="cardBackgroundColor">@color/p5x_surface</item>
+    <item name="cardCornerRadius">10dp</item>
+    <item name="cardElevation">0dp</item>
+    <item name="strokeColor">@color/p5x_outline</item>
+    <item name="strokeWidth">1dp</item>
+</style>
+
+<style name="TextAppearance.P5X.Logo" parent="TextAppearance.Material3.DisplayMedium">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold|italic</item>
+    <item name="android:textColor">@color/p5x_white</item>
+    <item name="android:letterSpacing">0.06</item>
+    <item name="android:textSize">42sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Title" parent="TextAppearance.Material3.TitleLarge">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold|italic</item>
+    <item name="android:textColor">@color/p5x_white</item>
+    <item name="android:letterSpacing">0.03</item>
+    <item name="android:textAllCaps">true</item>
+</style>
+
+<style name="TextAppearance.P5X.Section" parent="TextAppearance.Material3.LabelLarge">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textColor">@color/p5x_gold</item>
+    <item name="android:letterSpacing">0.1</item>
+    <item name="android:textAllCaps">true</item>
+    <item name="android:textSize">12sp</item>
+</style>
+
+<style name="TextAppearance.P5X.CardTitle" parent="TextAppearance.Material3.TitleMedium">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textColor">@color/p5x_white</item>
+    <item name="android:textSize">17sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Body" parent="TextAppearance.Material3.BodyMedium">
+    <item name="android:textColor">@color/p5x_text_secondary</item>
+    <item name="android:textSize">13sp</item>
+    <item name="android:lineSpacingMultiplier">1.15</item>
+</style>
+
+<style name="TextAppearance.P5X.BodyStrong" parent="TextAppearance.Material3.BodyMedium">
+    <item name="android:textColor">@color/p5x_white</item>
+    <item name="android:textSize">14sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Caption" parent="TextAppearance.Material3.BodySmall">
+    <item name="android:textColor">@color/p5x_text_muted</item>
+    <item name="android:textSize">11sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Badge" parent="TextAppearance.Material3.LabelSmall">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textAllCaps">true</item>
+    <item name="android:letterSpacing">0.08</item>
+    <item name="android:textSize">9sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Button" parent="TextAppearance.Material3.LabelLarge">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:textAllCaps">true</item>
+    <item name="android:letterSpacing">0.04</item>
+    <item name="android:textSize">14sp</item>
+</style>
+
+<style name="TextAppearance.P5X.Chip" parent="TextAppearance.Material3.LabelMedium">
+    <item name="android:fontFamily">sans-serif-condensed</item>
+    <item name="android:textStyle">bold</item>
+    <item name="android:letterSpacing">0.04</item>
+    <item name="android:textSize">12sp</item>
+</style>
+
+<style name="Widget.P5X.TextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+    <item name="boxStrokeColor">@color/p5x_red</item>
+    <item name="boxBackgroundColor">@color/p5x_surface_high</item>
+    <item name="hintTextColor">@color/p5x_gold</item>
+    <item name="boxCornerRadiusTopStart">6dp</item>
+    <item name="boxCornerRadiusTopEnd">6dp</item>
+    <item name="boxCornerRadiusBottomStart">6dp</item>
+    <item name="boxCornerRadiusBottomEnd">6dp</item>
+</style>
+
+<style name="Widget.P5X.TextInputLayout.Dropdown" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
+    <item name="boxStrokeColor">@color/p5x_red</item>
+    <item name="boxBackgroundColor">@color/p5x_surface_high</item>
+    <item name="hintTextColor">@color/p5x_gold</item>
+    <item name="boxCornerRadiusTopStart">6dp</item>
+    <item name="boxCornerRadiusTopEnd">6dp</item>
+    <item name="boxCornerRadiusBottomStart">6dp</item>
+    <item name="boxCornerRadiusBottomEnd">6dp</item>
+</style>
+
 <style name="UnityThemeSelector" parent="BaseUnityTheme">
   <item name="android:windowBackground">@android:color/transparent</item>
 </style>

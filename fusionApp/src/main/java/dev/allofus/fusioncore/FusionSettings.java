@@ -1,6 +1,6 @@
 package dev.allofus.fusioncore;
 
-import dev.allofus.fusioncore.tools.TextCustomizer;
+import dev.allofus.fusioncore.tools.ProtagonistName;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -70,11 +70,11 @@ public final class FusionSettings {
     }
 
     public static String getProtagonistFirst(Context context, String targetPackage) {
-        return prefs(context).getString(targetPackage + ":" + KEY_PROTAGONIST_FIRST, TextCustomizer.BASE_FIRST_NAME);
+        return prefs(context).getString(targetPackage + ":" + KEY_PROTAGONIST_FIRST, ProtagonistName.BASE_FIRST_NAME);
     }
 
     public static String getProtagonistLast(Context context, String targetPackage) {
-        return prefs(context).getString(targetPackage + ":" + KEY_PROTAGONIST_LAST, TextCustomizer.BASE_LAST_NAME);
+        return prefs(context).getString(targetPackage + ":" + KEY_PROTAGONIST_LAST, ProtagonistName.BASE_LAST_NAME);
     }
 
     public static void setProtagonistName(Context context, String targetPackage, String first, String last) {

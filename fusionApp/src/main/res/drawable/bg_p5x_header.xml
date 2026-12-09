@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P5X header: charcoal field, diagonal red slash, thin gold rule. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="160dp"
+    android:viewportWidth="360"
+    android:viewportHeight="160">
+    <path
+        android:fillColor="#0D0D11"
+        android:pathData="M0,0h360v160h-360z" />
+    <path
+        android:fillColor="#14FFFFFF"
+        android:pathData="M250,0 L320,0 L245,160 L175,160 Z" />
+    <path
+        android:fillColor="#E60012"
+        android:pathData="M0,116 L360,68 L360,94 L0,142 Z" />
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M0,148 L360,100 L360,104 L0,152 Z" />
+</vector>

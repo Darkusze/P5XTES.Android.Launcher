@@ -25,7 +25,7 @@
     <string name="translations_done_format">Se instalaron %1$d archivos en BepInEx. Carpetas: %2$s. Reinicia el juego para aplicarlos.</string>
     <string name="translations_error_format">Error: %1$s</string>
     <string name="translations_storage_required">Se necesita el acceso a todos los archivos para instalar las traducciones.</string>
-    <string name="translations_section_bundle">Paquete base (plugins de BepInEx + XUnity.AutoTranslator)</string>
+    <string name="translations_section_bundle">FastTranslator (plugin de traducción)</string>
     <string name="settings_orientation_title">Orientación de pantalla</string>
     <string name="settings_orientation_desc">Cómo gira el juego. Se aplica la próxima vez que inicies el juego.</string>
     <string name="settings_orientation_auto">Horizontal, ambos lados (sigue al sensor)</string>
@@ -33,7 +33,7 @@
     <string name="settings_orientation_landscape">Horizontal (fija)</string>
     <string name="settings_orientation_reverse">Horizontal invertida (fija)</string>
     <string name="translations_section_name">Nombre del protagonista</string>
-    <string name="translations_name_desc">Escribe el nombre que elegiste en el juego. Se escribe en la traducción para que el traductor automático no lo modifique. Por defecto es %1$s %2$s.</string>
+    <string name="translations_name_desc">Escribe el nombre que elegiste en el juego. Se guarda como z_protagonista_es.json, el diccionario que FastTranslator carga el último. Por defecto es %1$s %2$s.</string>
     <string name="translations_name_first_hint">Nombre</string>
     <string name="translations_name_last_hint">Apellido</string>
     <string name="translations_name_current_format">Nombre actual: %1$s %2$s</string>
@@ -42,11 +42,11 @@
     <string name="translations_name_same">Ese ya es el nombre actual.</string>
     <string name="translations_name_applied_format">Nombre aplicado: %1$s %2$s. Reinicia el juego para verlo.</string>
     <string name="translations_section_hide_id">Ocultar ID</string>
-    <string name="translations_hide_id_desc">Oculta tu ID de jugador en el HUD.</string>
+    <string name="translations_hide_id_desc">Oculta tu ID de jugador en el HUD y en la pantalla de perfil con el plugin P5XProfileIDHider. Se aplica al reiniciar el juego.</string>
     <string name="translations_hide_id_hidden">ID oculto. Reinicia el juego para aplicarlo.</string>
     <string name="translations_hide_id_shown">ID visible de nuevo. Reinicia el juego para aplicarlo.</string>
-    <string name="translations_custom_need_text_pack">Instala primero la traducción de texto para usar estas opciones.</string>
-    <string name="translations_custom_reapplied">Se volvieron a aplicar tu nombre de protagonista y el ajuste del ID.</string>
+    <string name="translations_custom_need_text_pack">Instala primero FastTranslator para usar estas opciones.</string>
+    <string name="translations_custom_reapplied">Se volvió a generar tu diccionario del nombre del protagonista.</string>
     <string name="selector_action_settings">Ajustes</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_action_back">Atrás</string>
@@ -112,7 +112,7 @@
     <string name="update_no_apk">La última versión publicada no incluye un archivo APK.</string>
     <string name="translations_action_uninstall">Desinstalar</string>
     <string name="translations_uninstall_title">¿Desinstalar?</string>
-    <string name="translations_uninstall_text_message">Se borrarán de la carpeta del juego los archivos de la traducción de texto. Tus propias traducciones generadas automáticamente se conservan.</string>
+    <string name="translations_uninstall_text_message">Se borrarán los 3 diccionarios JSON de la carpeta del juego. Tu archivo de nombre de protagonista y la caché de traducciones de FastTranslator se conservan.</string>
     <string name="translations_uninstall_texture_message">Se borrará toda la carpeta de la traducción de texturas del juego.</string>
     <string name="translations_uninstall_confirm">Desinstalar</string>
     <string name="translations_uninstalling">Desinstalando…</string>
@@ -120,4 +120,48 @@
     <string name="translations_uninstall_nothing">No hay nada que desinstalar.</string>
     <string name="translations_texture_unavailable">Todavía no hay un paquete de texturas para Android publicado.</string>
     <string name="translations_texture_cleaned">Primero se eliminaron las texturas anteriores, así que solo quedan las nuevas.</string>
+
+    <!-- P5X visual system -->
+    <string name="selector_header_tagline">Persona 5: The Phantom X</string>
+    <string name="selector_section_games">Juegos</string>
+    <string name="bootstrap_header_tagline">Preparando el Metaverso...</string>
+    <string name="loading_tagline">Preparando el Metaverso...</string>
+    <string name="loading_footer">P5XTES · Fusion Core</string>
+    <string name="translations_header_tagline">Plugin de traducción FastTranslator</string>
+    <string name="update_header_tagline">Control de versiones</string>
+    <string name="update_section_status">Estado</string>
+
+    <!-- Community and support -->
+    <string name="community_title">Comunidad y soporte</string>
+    <string name="community_discord">Discord</string>
+    <string name="community_discord_hint">Soporte</string>
+    <string name="community_discord_description">Abrir la comunidad de P5XTES en Discord</string>
+    <string name="community_kofi">Ko-fi</string>
+    <string name="community_kofi_hint">Apoya</string>
+    <string name="community_kofi_description">Apoyar el proyecto en Ko-fi</string>
+    <string name="community_x">X</string>
+    <string name="community_x_hint">@Katzuro32</string>
+    <string name="community_x_description">Seguir a Katzuro32 en X</string>
+    <string name="community_youtube">YouTube</string>
+    <string name="community_youtube_hint">@Shinoesp</string>
+    <string name="community_youtube_description">Ver a Shinoesp en YouTube</string>
+    <string name="community_open_failed">Ninguna aplicación puede abrir este enlace.</string>
+
+    <!-- Translation badges and language selector -->
+    <string name="translations_badge_installed">Instalado</string>
+    <string name="translations_badge_available">Disponible</string>
+    <string name="translations_badge_unavailable">No disponible</string>
+    <string name="translations_language_title">Idioma de la traducción</string>
+    <string name="translations_language_desc">Define el idioma que escribe FastTranslator. Requiere el plugin FastTranslator. Solo ES incluye un pack de texto nativo.</string>
+    <string name="translations_language_es">ES</string>
+    <string name="translations_language_fr">FR</string>>
+    <string name="translations_language_br">BR</string>
+    <string name="translations_language_it">IT</string>
+    <string name="translations_language_off">Off</string>
+    <string name="translations_language_current_format">Idioma activo: %1$s</string>
+    <string name="translations_language_saved_format">Idioma cambiado a %1$s. Reinicia el juego para aplicarlo.</string>
+    <string name="translations_language_unavailable">Instala primero FastTranslator para elegir el idioma de la traducción.</string>
+    <string name="translations_language_failed">No se pudo cambiar el idioma de la traducción: %1$s</string>
+    <string name="translations_action_install">Instalar</string>
+    <string name="translations_fasttranslator_ready">Se limpiaron los restos de XUnity y P5XTES.FastTranslator.dll quedó en BepInEx/plugins.</string>
 </resources>

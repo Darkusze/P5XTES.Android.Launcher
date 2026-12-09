@@ -3,37 +3,75 @@
     android:id="@+id/bootstrap_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
+    android:background="@color/p5x_black"
     android:gravity="center"
-    android:background="?android:attr/colorBackground"
+    android:orientation="vertical"
     android:padding="24dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-condensed"
+        android:letterSpacing="0.06"
+        android:shadowColor="@color/p5x_red"
+        android:shadowDx="3"
+        android:shadowDy="3"
+        android:shadowRadius="0"
+        android:text="@string/selector_title"
+        android:textColor="@color/p5x_white"
+        android:textSize="36sp"
+        android:textStyle="bold|italic" />
+
+    <View
+        android:layout_width="72dp"
+        android:layout_height="3dp"
+        android:layout_marginTop="6dp"
+        android:background="@color/p5x_red" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="sans-serif-condensed"
+        android:letterSpacing="0.14"
+        android:text="@string/bootstrap_header_tagline"
+        android:textAllCaps="true"
+        android:textColor="@color/p5x_gold"
+        android:textSize="10sp"
+        android:textStyle="bold" />
 
     <ProgressBar
         android:id="@+id/bootstrap_progress"
         style="?android:attr/progressBarStyleLarge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:indeterminate="true" />
+        android:layout_marginTop="28dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/p5x_red"
+        android:indeterminateTintMode="src_in" />
 
     <ProgressBar
         android:id="@+id/bootstrap_download_progress"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:max="100"
+        android:layout_marginTop="18dp"
         android:indeterminate="false"
+        android:indeterminateTint="@color/p5x_red"
+        android:max="100"
         android:progress="0"
+        android:progressBackgroundTint="@color/p5x_outline"
+        android:progressTint="@color/p5x_red"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/bootstrap_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="20dp"
         android:gravity="center"
         android:text="@string/bootstrap_title"
-        android:textColor="?android:attr/textColorPrimary"
+        android:textColor="@color/p5x_white"
         android:textSize="20sp"
         android:textStyle="bold" />
 
@@ -44,7 +82,7 @@
         android:layout_marginTop="8dp"
         android:gravity="center"
         android:text="@string/bootstrap_status_preparing"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/p5x_text_secondary"
         android:textSize="14sp" />
 
     <TextView
@@ -53,9 +91,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:gravity="center"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/p5x_gold"
         android:textSize="12sp"
+        android:textStyle="bold"
         android:visibility="gone" />
 
 </LinearLayout>
-

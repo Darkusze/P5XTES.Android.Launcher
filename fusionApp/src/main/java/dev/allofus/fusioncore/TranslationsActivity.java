@@ -18,6 +18,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.ContextCompat;
 
 import com.google.android.material.textfield.TextInputEditText;
 
@@ -25,13 +26,16 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import dev.allofus.fusioncore.tools.FastTranslatorConfig;
 import dev.allofus.fusioncore.tools.P5xGame;
-import dev.allofus.fusioncore.tools.TextCustomizer;
+import dev.allofus.fusioncore.tools.ProfileIdHider;
+import dev.allofus.fusioncore.tools.ProtagonistName;
 import dev.allofus.fusioncore.tools.TranslationInstaller;
 import dev.allofus.fusioncore.tools.TranslationInstaller.Asset;
 import dev.allofus.fusioncore.tools.TranslationInstaller.Kind;
@@ -63,6 +67,9 @@ public class TranslationsActivity extends AppCompatActivity {
     private SwitchCompat hideIdSwitch;
     private boolean updatingSwitch;
 
+    private final Map<String, TextView> languageChips = new LinkedHashMap<>();
+    private TextView languageNote;
+
     private static final class Section {
         final Kind kind;
         final TextView status;
@@ -70,14 +77,16 @@ public class TranslationsActivity extends AppCompatActivity {
         final Button button;
         final Button uninstall;   // null for the base package
         final View card;
+        final TextView badge;
 
-        Section(Kind kind, View card, TextView status, ProgressBar progress, Button button, Button uninstall) {
+        Section(Kind kind, View card, TextView status, ProgressBar progress, Button button, Button uninstall, TextView badge) {
             this.kind = kind;
             this.card = card;
             this.status = status;
             this.progress = progress;
             this.button = button;
             this.uninstall = uninstall;
+            this.badge = badge;
         }
     }
 
@@ -107,11 +116,12 @@ public class TranslationsActivity extends AppCompatActivity {
         retryButton = findViewById(R.id.translations_retry);
         retryButton.setOnClickListener(v -> checkLatest());
 
-        sections.put(Kind.BUNDLE, bindSection(Kind.BUNDLE, R.id.bundle_card, R.id.bundle_status, R.id.bundle_progress, R.id.bundle_button, 0));
-        sections.put(Kind.TEXT, bindSection(Kind.TEXT, R.id.text_card, R.id.text_status, R.id.text_progress, R.id.text_button, R.id.text_uninstall));
-        sections.put(Kind.TEXTURE, bindSection(Kind.TEXTURE, R.id.texture_card, R.id.texture_status, R.id.texture_progress, R.id.texture_button, R.id.texture_uninstall));
+        sections.put(Kind.BUNDLE, bindSection(Kind.BUNDLE, R.id.bundle_card, R.id.bundle_status, R.id.bundle_progress, R.id.bundle_button, 0, R.id.bundle_badge));
+        sections.put(Kind.TEXT, bindSection(Kind.TEXT, R.id.text_card, R.id.text_status, R.id.text_progress, R.id.text_button, R.id.text_uninstall, R.id.text_badge));
+        sections.put(Kind.TEXTURE, bindSection(Kind.TEXTURE, R.id.texture_card, R.id.texture_status, R.id.texture_progress, R.id.texture_button, R.id.texture_uninstall, R.id.texture_badge));
 
         bindCustomization();
+        bindLanguage();
         checkLatest();
     }
 
@@ -121,6 +131,7 @@ public class TranslationsActivity extends AppCompatActivity {
         // Storage access may have just been granted, or the text pack changed.
         refreshCustomization();
         refreshUninstallButtons();
+        refreshLanguage();
     }
 
     @Override
@@ -129,10 +140,10 @@ public class TranslationsActivity extends AppCompatActivity {
         executor.shutdownNow();
     }
 
-    private Section bindSection(Kind kind, int cardId, int statusId, int progressId, int buttonId, int uninstallId) {
+    private Section bindSection(Kind kind, int cardId, int statusId, int progressId, int buttonId, int uninstallId, int badgeId) {
         Button uninstallButton = uninstallId == 0 ? null : findViewById(uninstallId);
         Section section = new Section(kind, findViewById(cardId), findViewById(statusId), findViewById(progressId),
-                findViewById(buttonId), uninstallButton);
+                findViewById(buttonId), uninstallButton, findViewById(badgeId));
         section.button.setOnClickListener(v -> install(kind));
         section.button.setEnabled(false);
         if (uninstallButton != null) {
@@ -189,6 +200,8 @@ public class TranslationsActivity extends AppCompatActivity {
                 section.card.setVisibility(asset == null ? View.GONE : View.VISIBLE);
             }
 
+            updateBadge(section, asset, installed);
+
             if (asset == null) {
                 section.status.setText(section.kind == Kind.TEXTURE
                         ? R.string.translations_texture_unavailable : R.string.translations_not_found);
@@ -211,9 +224,27 @@ public class TranslationsActivity extends AppCompatActivity {
         refreshUninstallButtons();
     }
 
+    private void updateBadge(Section section, Asset asset, String installed) {
+        if (section.badge == null) return;
+        if (installed != null) {
+            section.badge.setText(R.string.translations_badge_installed);
+            section.badge.setTextColor(ContextCompat.getColor(this, R.color.p5x_white));
+            section.badge.setBackgroundResource(R.drawable.bg_p5x_badge_installed);
+        } else if (asset == null) {
+            section.badge.setText(R.string.translations_badge_unavailable);
+            section.badge.setTextColor(ContextCompat.getColor(this, R.color.p5x_text_muted));
+            section.badge.setBackgroundResource(R.drawable.bg_p5x_badge_unavailable);
+        } else {
+            section.badge.setText(R.string.translations_badge_available);
+            section.badge.setTextColor(ContextCompat.getColor(this, R.color.p5x_gold));
+            section.badge.setBackgroundResource(R.drawable.bg_p5x_badge_available);
+        }
+    }
+
     private void install(Kind kind) {
+        if (busy) return;
         Asset asset = latest.get(kind);
-        if (asset == null || busy || !checked) return;
+        if (asset == null || !checked) return;
 
         if (!hasStorageAccess()) {
             Toast.makeText(this, R.string.translations_storage_required, Toast.LENGTH_LONG).show();
@@ -225,6 +256,7 @@ public class TranslationsActivity extends AppCompatActivity {
         Section section = sections.get(kind);
         for (Section s : sections.values()) s.button.setEnabled(false);
         refreshUninstallButtons();
+        refreshLanguage();
         section.progress.setVisibility(View.VISIBLE);
         section.progress.setIndeterminate(true);
         messageView.setText(R.string.translations_starting_download);
@@ -232,9 +264,8 @@ public class TranslationsActivity extends AppCompatActivity {
         File bepInExDir = Utilities.getExternalFusionCoreDirectory(targetPackage, "BepInEx");
         executor.execute(() -> {
             try {
-                List<String> previousFiles = kind == Kind.TEXT ? readManifest(kind) : null;
-                TranslationInstaller.InstallResult result = TranslationInstaller.install(
-                        kind, asset, bepInExDir, getCacheDir(), previousFiles, new TranslationInstaller.Listener() {
+                TranslationInstaller.InstallResult result = TranslationInstaller.install(this, kind, asset,
+                        bepInExDir, getCacheDir(), new TranslationInstaller.Listener() {
                             @Override
                             public void onDownloadProgress(long downloaded, long total) {
                                 runOnUiThread(() -> showProgress(section, downloaded, total));
@@ -248,10 +279,9 @@ public class TranslationsActivity extends AppCompatActivity {
                                 });
                             }
                         });
-
                 prefs.edit().putString(prefKey(kind), asset.name()).apply();
                 if (kind == Kind.TEXT) {
-                    // remembered so an update can drop files the new pack no longer has, and so uninstall is exact
+                    // remembered so uninstall removes exactly the files the pack placed
                     prefs.edit().putString(manifestKey(kind), String.join("\n", result.paths())).apply();
                 }
 
@@ -261,21 +291,23 @@ public class TranslationsActivity extends AppCompatActivity {
                     done += " " + getString(R.string.translations_texture_cleaned);
                 }
                 if (kind == Kind.TEXT) {
-                    // The pack overwrites General.txt, _Substitutions.txt and UI.txt with the defaults.
+                    // The pack replaced the whole Text folder, including z_protagonista_es.json.
                     try {
-                        TextCustomizer.reapplyAfterTextInstall(TextCustomizer.textDir(bepInExDir),
+                        ProtagonistName.reapplyAfterTextInstall(ProtagonistName.textDir(bepInExDir),
                                 FusionSettings.getProtagonistFirst(this, targetPackage),
-                                FusionSettings.getProtagonistLast(this, targetPackage),
-                                FusionSettings.isHideIdEnabled(this, targetPackage));
+                                FusionSettings.getProtagonistLast(this, targetPackage));
                         done += " " + getString(R.string.translations_custom_reapplied);
                     } catch (Exception e) {
-                        Log.w(TAG, "Could not re-apply the name / ID customization", e);
+                        Log.w(TAG, "Could not regenerate the protagonist name dictionary", e);
                     }
+                }
+                if (kind == Kind.BUNDLE) {
+                    done += " " + getString(R.string.translations_fasttranslator_ready);
                 }
                 String finalMessage = done;
                 runOnUiThread(() -> finishInstall(section, finalMessage));
             } catch (Exception e) {
-                Log.e(TAG, "Failed to install " + asset.name(), e);
+                Log.e(TAG, "Failed to install " + kind, e);
                 runOnUiThread(() -> finishInstall(section, getString(R.string.translations_error_format, describe(e))));
             }
         });
@@ -333,6 +365,7 @@ public class TranslationsActivity extends AppCompatActivity {
         busy = true;
         for (Section s : sections.values()) s.button.setEnabled(false);
         refreshUninstallButtons();
+        refreshLanguage();
         messageView.setText(R.string.translations_uninstalling);
 
         File bepInExDir = new File(bepInExPath());
@@ -354,6 +387,7 @@ public class TranslationsActivity extends AppCompatActivity {
         messageView.setText(message);
         if (checked) refreshSections(); else refreshUninstallButtons();
         refreshCustomization();   // name / ID options depend on the text pack being installed
+        refreshLanguage();
     }
 
     private void showProgress(Section section, long downloaded, long total) {
@@ -377,6 +411,7 @@ public class TranslationsActivity extends AppCompatActivity {
         messageView.setText(message);
         refreshSections();
         refreshCustomization();
+        refreshLanguage();
     }
 
     private String prefKey(Kind kind) {
@@ -397,7 +432,7 @@ public class TranslationsActivity extends AppCompatActivity {
         hideIdSwitch = findViewById(R.id.hide_id_switch);
 
         nameDesc.setText(getString(R.string.translations_name_desc,
-                TextCustomizer.BASE_FIRST_NAME, TextCustomizer.BASE_LAST_NAME));
+                ProtagonistName.BASE_FIRST_NAME, ProtagonistName.BASE_LAST_NAME));
         firstNameInput.setText(FusionSettings.getProtagonistFirst(this, targetPackage));
         lastNameInput.setText(FusionSettings.getProtagonistLast(this, targetPackage));
 
@@ -409,37 +444,30 @@ public class TranslationsActivity extends AppCompatActivity {
     }
 
     private File textDir() {
-        return TextCustomizer.textDir(new File(bepInExPath()));
+        return ProtagonistName.textDir(new File(bepInExPath()));
     }
 
     private void refreshCustomization() {
         if (hideIdSwitch == null) return;
         boolean access = hasStorageAccess();
-        File dir = textDir();
-        boolean packReady = access && TextCustomizer.isTextPackInstalled(dir);
-        boolean idRule = packReady && TextCustomizer.hasIdRule(dir);
+        File bepInExDir = new File(bepInExPath());
+        // The name dictionary only makes sense with FastTranslator installed; the ID plugin only needs plugins/.
+        boolean nameReady = access && FastTranslatorConfig.isInstalled(bepInExDir);
+        boolean idReady = access && ProfileIdHider.isAvailable(bepInExDir);
 
-        customHint.setVisibility(packReady ? View.GONE : View.VISIBLE);
+        customHint.setVisibility(nameReady || idReady ? View.GONE : View.VISIBLE);
         customHint.setText(access ? R.string.translations_custom_need_text_pack : R.string.translations_storage_required);
 
-        firstNameInput.setEnabled(packReady);
-        lastNameInput.setEnabled(packReady);
-        applyNameButton.setEnabled(packReady && !busy);
-        hideIdSwitch.setEnabled(idRule && !busy);
+        firstNameInput.setEnabled(nameReady);
+        lastNameInput.setEnabled(nameReady);
+        applyNameButton.setEnabled(nameReady && !busy);
+        hideIdSwitch.setEnabled(idReady && !busy);
         nameStatus.setText(getString(R.string.translations_name_current_format,
                 FusionSettings.getProtagonistFirst(this, targetPackage),
                 FusionSettings.getProtagonistLast(this, targetPackage)));
 
-        boolean hidden = false;
-        if (idRule) {
-            try {
-                hidden = TextCustomizer.isIdHidden(dir);
-            } catch (Exception e) {
-                Log.w(TAG, "Could not read the ID state", e);
-            }
-        }
         updatingSwitch = true;
-        hideIdSwitch.setChecked(hidden);
+        hideIdSwitch.setChecked(ProfileIdHider.getStatus(bepInExDir) == ProfileIdHider.Status.ACTIVE);
         updatingSwitch = false;
     }
 
@@ -461,7 +489,8 @@ public class TranslationsActivity extends AppCompatActivity {
         applyNameButton.setEnabled(false);
         executor.execute(() -> {
             try {
-                TextCustomizer.applyName(dir, first, last, currentFirst, currentLast);
+                // Writes z_protagonista_es.json (or deletes it when the default name is restored).
+                ProtagonistName.apply(dir, first, last);
                 FusionSettings.setProtagonistName(this, targetPackage, first, last);
                 runOnUiThread(() -> {
                     firstNameInput.setText(first);
@@ -480,11 +509,12 @@ public class TranslationsActivity extends AppCompatActivity {
     }
 
     private void setHideId(boolean hidden) {
-        File dir = textDir();
+        File bepInExDir = new File(bepInExPath());
         hideIdSwitch.setEnabled(false);
         executor.execute(() -> {
             try {
-                TextCustomizer.setIdHidden(dir, hidden);
+                // Extracts P5XProfileIDHider.dll from assets on the first activation, then .dll <-> .dll.bak.
+                ProfileIdHider.setEnabled(this, bepInExDir, hidden);
                 FusionSettings.setHideIdEnabled(this, targetPackage, hidden);
                 runOnUiThread(() -> {
                     messageView.setText(hidden ? R.string.translations_hide_id_hidden : R.string.translations_hide_id_shown);
@@ -494,7 +524,7 @@ public class TranslationsActivity extends AppCompatActivity {
                 Log.e(TAG, "Failed to change the ID visibility", e);
                 runOnUiThread(() -> {
                     messageView.setText(getString(R.string.translations_error_format, describe(e)));
-                    refreshCustomization();   // puts the switch back to what the file really says
+                    refreshCustomization();   // puts the switch back to the real on-disk state
                 });
             }
         });
@@ -503,6 +533,96 @@ public class TranslationsActivity extends AppCompatActivity {
     private static String describe(Exception e) {
         String message = e.getMessage();
         return message != null && !message.isEmpty() ? message : e.getClass().getSimpleName();
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Translation language (com.darkusze.p5xtes.fasttranslator.cfg: Enabled + TargetLanguage)
+    // ------------------------------------------------------------------------------------------------
+
+    private void bindLanguage() {
+        languageNote = findViewById(R.id.language_note);
+        languageChips.put("es", findViewById(R.id.language_es));
+        languageChips.put("fr", findViewById(R.id.language_fr));
+        languageChips.put("pt", findViewById(R.id.language_br));
+        languageChips.put("it", findViewById(R.id.language_it));
+        languageChips.put(FastTranslatorConfig.OFF, findViewById(R.id.language_off));
+        for (Map.Entry<String, TextView> entry : languageChips.entrySet()) {
+            entry.getValue().setOnClickListener(v -> setLanguage(entry.getKey()));
+        }
+    }
+
+    private void refreshLanguage() {
+        if (languageNote == null) return;
+
+        File bepInExDir = new File(bepInExPath());
+        boolean available = hasStorageAccess() && FastTranslatorConfig.isInstalled(bepInExDir);
+        FastTranslatorConfig.State state = null;
+        if (available) {
+            try {
+                state = FastTranslatorConfig.readState(bepInExDir);
+            } catch (Exception e) {
+                Log.w(TAG, "Could not read the FastTranslator config", e);
+            }
+        }
+        // No .cfg yet (the game never ran): the plugin defaults are Enabled = true, TargetLanguage = es.
+        if (state == null) state = new FastTranslatorConfig.State(true, "es");
+        String selectedKey = state.enabled() ? FastTranslatorConfig.normalize(state.targetLanguage())
+                : FastTranslatorConfig.OFF;
+        // There is no EN chip: the Global build is English by default, so "play in English" is Off.
+        if (!languageChips.containsKey(selectedKey)) selectedKey = FastTranslatorConfig.OFF;
+
+        for (Map.Entry<String, TextView> entry : languageChips.entrySet()) {
+            TextView chip = entry.getValue();
+            chip.setSelected(available && selectedKey.equals(entry.getKey()));
+            chip.setEnabled(available && !busy);
+            chip.setAlpha(available ? 1f : 0.45f);
+        }
+
+        if (!available) {
+            languageNote.setText(R.string.translations_language_unavailable);
+        } else {
+            languageNote.setText(getString(R.string.translations_language_current_format, languageLabel(selectedKey)));
+        }
+    }
+
+    private void setLanguage(String language) {
+        if (busy) return;
+
+        File bepInExDir = new File(bepInExPath());
+        if (!hasStorageAccess()) {
+            Toast.makeText(this, R.string.translations_storage_required, Toast.LENGTH_LONG).show();
+            requestStorageAccess();
+            return;
+        }
+        if (!FastTranslatorConfig.isInstalled(bepInExDir)) {
+            messageView.setText(R.string.translations_language_unavailable);
+            return;
+        }
+
+        for (TextView chip : languageChips.values()) chip.setEnabled(false);
+        executor.execute(() -> {
+            try {
+                // Off writes Enabled = false; the rest set Enabled = true and TargetLanguage (BR = pt).
+                // Every write also enforces ImageScanInterval = 0, TextureScanInterval = 2.0, TextureScanBudget = 2.
+                FastTranslatorConfig.applyLanguage(bepInExDir, language);
+                String label = languageLabel(language);
+                runOnUiThread(() -> {
+                    messageView.setText(getString(R.string.translations_language_saved_format, label));
+                    refreshLanguage();
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to change the translation language", e);
+                runOnUiThread(() -> {
+                    messageView.setText(getString(R.string.translations_language_failed, describe(e)));
+                    refreshLanguage();
+                });
+            }
+        });
+    }
+
+    private String languageLabel(String language) {
+        TextView chip = languageChips.get(language);
+        return chip != null ? chip.getText().toString() : language;
     }
 
     private boolean hasStorageAccess() {

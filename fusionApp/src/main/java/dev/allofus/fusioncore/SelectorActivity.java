@@ -51,6 +51,13 @@ public class SelectorActivity extends AppCompatActivity {
     private static final String TAG = "FusionCore";
     private static final int REQUEST_MANAGE_EXTERNAL_STORAGE = 1001;
     private static final String[] UNITY_ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
+    private static final String STATE_PENDING_LAUNCH = "pending_launch_package";
+    private static final String STATE_PENDING_METADATA = "pending_metadata_package";
+
+    private static final String URL_DISCORD = "https://discord.com/invite/9MFSd3AAc4";
+    private static final String URL_KOFI = "https://ko-fi.com/shinoesp";
+    private static final String URL_X = "https://x.com/Katzuro32";
+    private static final String URL_YOUTUBE = "https://www.youtube.com/@Shinoesp";
 
     private String pendingLaunchPackage;
     private String pendingMetadataPackage;
@@ -59,6 +66,12 @@ public class SelectorActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // On rotation the activity is recreated (no orientation in configChanges) and the -land
+        // layout inflates automatically; restore the pending launches saved below.
+        if (savedInstanceState != null) {
+            pendingLaunchPackage = savedInstanceState.getString(STATE_PENDING_LAUNCH);
+            pendingMetadataPackage = savedInstanceState.getString(STATE_PENDING_METADATA);
+        }
         setContentView(R.layout.activity_selector);
 
         View root = findViewById(R.id.selector_root);
@@ -66,6 +79,7 @@ public class SelectorActivity extends AppCompatActivity {
         Utilities.applyWindowInsets(root, basePadding);
 
         setupUpdateEntry();
+        setupCommunity();
 
         var handler = new Handler(getMainLooper());
         handler.postDelayed(()->{
@@ -76,6 +90,15 @@ public class SelectorActivity extends AppCompatActivity {
                 CrashDetector.init(this);
             }
         }, 100);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        // A pending game launch must survive the recreation triggered by a rotation while the
+        // all-files-access dialog is on screen.
+        if (pendingLaunchPackage != null) outState.putString(STATE_PENDING_LAUNCH, pendingLaunchPackage);
+        if (pendingMetadataPackage != null) outState.putString(STATE_PENDING_METADATA, pendingMetadataPackage);
     }
 
     private void populateList() {
@@ -188,6 +211,25 @@ public class SelectorActivity extends AppCompatActivity {
                 }
             }, "p5xtes-update-check").start();
         }
+    }
+
+    /** Community and support shortcuts in the footer. */
+    private void setupCommunity() {
+        bindCommunity(R.id.community_discord, URL_DISCORD);
+        bindCommunity(R.id.community_kofi, URL_KOFI);
+        bindCommunity(R.id.community_x, URL_X);
+        bindCommunity(R.id.community_youtube, URL_YOUTUBE);
+    }
+
+    private void bindCommunity(int viewId, String url) {
+        findViewById(viewId).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception e) {
+                Log.w(TAG, "No app can open " + url, e);
+                Toast.makeText(this, R.string.community_open_failed, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void refreshUpdateBanner() {

@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="staticSplashScreenBackgroundColor">#231F20</color>
+  <!-- P5X palette: charcoal black, phantom red, warning gold. -->
+  <color name="p5x_black">#0D0D11</color>
+  <color name="p5x_black_deep">#07070A</color>
+  <color name="p5x_surface">#17171F</color>
+  <color name="p5x_surface_high">#1F1F2A</color>
+  <color name="p5x_red">#E60012</color>
+  <color name="p5x_red_dark">#A8000D</color>
+  <color name="p5x_red_soft">#33E60012</color>
+  <color name="p5x_gold">#FACC15</color>
+  <color name="p5x_white">#FFFFFF</color>
+  <color name="p5x_text_secondary">#B8B8C4</color>
+  <color name="p5x_text_muted">#8A8A98</color>
+  <color name="p5x_outline">#2C2C38</color>
+  <color name="p5x_outline_strong">#3A3A48</color>
+
+  <color name="staticSplashScreenBackgroundColor">#0D0D11</color>
 </resources>
