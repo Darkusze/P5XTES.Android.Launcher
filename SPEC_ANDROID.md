@@ -14,7 +14,7 @@ classpath del cache; sin Gradle). Sirve como contrato de no regresión para Fusi
 | `assets/P5XProfileIDHider.dll` | Plugin "Ocultar ID" (net10.0) | `<BepInEx>/plugins/` bajo demanda |
 | GitHub `P5XTESAL.Android.*.zip` (`Kind.BUNDLE`) | Paquete base: **únicamente** `BepInEx/plugins/P5XTES.FastTranslator.dll` (net10.0, **sin YamlDotNet.dll**) | `<BepInEx>/plugins/` |
 | GitHub `Only.text.translation.*.zip` (`Kind.TEXT`) | Diccionarios de texto (los 3 JSON del pack FastTranslator o `.txt` XUnity de releases antiguos) | `<BepInEx>/Translation/es/Text/` (carpeta reemplazada entera) |
-| GitHub `Android.Texture.Translation.*.zip` (`Kind.TEXTURE`) | PNG traducidos + `pc_sprite_map.json` | `<BepInEx>/Translation/es/Texture/` (carpeta reemplazada entera) |
+| GitHub `Only.texture.translation.*.zip` (`Kind.TEXTURE`) | PNG traducidos + `pc_sprite_map.json` (pack compartido con el patcher de PC) | `<BepInEx>/Translation/es/Texture/` (carpeta reemplazada entera) |
 
 `fetchLatestAssets()` busca `BUNDLE`, `TEXT` y `TEXTURE` por nombre normalizado; la tarjeta base
 muestra versión instalada vs. disponible. El paquete base **no trae BepInEx completo**: Fusion Core
@@ -48,9 +48,11 @@ Ejecutada al instalar/actualizar el paquete base (`BUNDLE`), antes de extraer el
    verificación del ZIP **antes** de borrar nada, luego reemplazo completo de `Translation/es/Text/`)
    y al terminar se regenera `z_protagonista_es.json`. El manifiesto `files:<paquete>.TEXT`
    (SharedPreferences `translations`) registra las rutas extraídas para la desinstalación exacta.
-3. **Texturas** (`Kind.TEXTURE`): descarga + verificación del ZIP **antes** de borrar la carpeta
-   `Translation/es/Texture`; luego reemplazo completo (PNG + `pc_sprite_map.json`). Se advierte en el
-   log si el pack no trae `pc_sprite_map.json` (Android reconstruye los sprites por nombre).
+3. **Texturas** (`Kind.TEXTURE`): descarga `Only.texture.translation.*.zip` de GitHub Releases —el
+   mismo pack que usa el patcher de PC, porque las texturas son 100 % compatibles— con verificación del
+   ZIP **antes** de borrar la carpeta `Translation/es/Texture`; luego reemplazo completo (PNG +
+   `pc_sprite_map.json`). Se advierte en el log si el pack no trae `pc_sprite_map.json` (Android
+   reconstruye los sprites por nombre).
 4. **Config**: `ensureAndroidDefaults` garantiza `ImageScanInterval = 0`, `TextureScanInterval = 2.0`
    y `TextureScanBudget = 2` en cada instalación del paquete base. El `config/` creado por Fusion
    Core y BepInEx nunca se sobrescribe desde la app.
@@ -129,4 +131,23 @@ Un `.cfg` heredado con `TargetLanguage = en` se muestra como Off y ningún chip 
 | `.dll` ↔ `.dll.bak` | `tools/ProfileIdHider.java` |
 | `.cfg` de FastTranslator | `tools/FastTranslatorConfig.java` |
 | UI, manifiestos, preferencias de pack | `TranslationsActivity.java`, `FusionSettings.java` |
-| Assets binarios | `fusionApp/src/main/assets/{BepInEx,dotnet,il2cpp2mono}-arm64.zip`, `fasttranslator/*`, `P5XProfileIDHider.dll` |
+| Assets binarios | `fusionApp/src/main/assets/{BepInEx,dotnet,il2cpp2mono}-arm64.zip`, `P5XProfileIDHider.dll` |
+
+## 10. Ventana anfitriona de Unity (One UI / rotación)
+
+El juego no se declara en el manifiesto: `GameRuntime.GameInstrumentation.newActivity` crea la clase
+de actividad del juego dentro de la entrada de manifiesto de `StubActivity`/`SecondaryStubActivity`.
+Por eso los atributos de ventana y orientación del host son los que ve el sistema:
+
+- `StubActivity` declara `screenOrientation="sensorLandscape"` (P5X es landscape-only) y
+  `resizeableActivity="true"`. Así Unity se crea ya en horizontal y Samsung One UI no lo mete en el
+  modo de compatibilidad de aspecto/densidad que reescala y recorta el surface (Galaxy A53).
+- `BootstrapActivity` ya no está `locked`: `applyBootstrapOrientation` le aplica la orientación
+  objetivo en cuanto se resuelve, antes de `startActivity`, y la reaplica justo antes del lanzamiento.
+  El juego nunca arranca con `DisplayMetrics` verticales.
+- `InstrumentationHooks.applyHostWindow` (solo actividad principal, antes de su `onCreate`) fija
+  `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` (API 28+), `setDecorFitsSystemWindows(false)` (API 30+)
+  y `MATCH_PARENT`, para que la ventana coincida con las métricas reales que Unity usa al renderizar.
+- `GameRuntime` instala un `OnLayoutChangeListener` en el decor: al cambiar de tamaño solo **encoge**
+  un `SurfaceView` cuyo `SurfaceFrame` sea mayor que su viewport (`setSizeFromLayout`). Nunca agranda
+  ni mueve surfaces correctos, así que no altera la resolución elegida por Unity en equipos sanos.

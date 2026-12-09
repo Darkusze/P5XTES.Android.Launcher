@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -14,6 +15,9 @@ import android.os.UserHandle;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
 import android.view.ViewGroup;
 
 import java.io.File;
@@ -358,12 +362,82 @@ public final class GameRuntime {
                 }
                 InstrumentationHooks.applyTargetOrientation(activity);
                 if (target.hasExtra(InstrumentationHooks.EXTRA_FUSION_CONFIG)) {
+                    // Only the main Unity activity gets cutout/edge-to-edge: game SDK sub-activities
+                    // (login dialogs and similar) keep their normal window decoration.
+                    InstrumentationHooks.applyHostWindow(activity);
                     ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
                     Context loadingTheme = new ContextThemeWrapper(fusionBase, androidx.appcompat.R.style.Theme_AppCompat);
                     decor.addView(LayoutInflater.from(loadingTheme).inflate(R.layout.loading_view, decor, false));
+                    installSurfaceSizeSync(decor);
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot prepare activity", e);
+            }
+        }
+
+        /**
+         * Unity builds its SurfaceView during onCreate. Because the hosted activity declares
+         * orientation/screenSize in {@code configChanges}, rotation does not recreate it: some One UI
+         * builds keep the portrait surface frame and composite it against the landscape viewport,
+         * which shows the game zoomed and cropped in a corner (reported on Galaxy A53).
+         * <p>
+         * On every decor size change we only <em>shrink</em> a SurfaceView buffer that is larger than
+         * its view. A correct surface (or a deliberately smaller one) is never touched, so healthy
+         * devices and Unity's own resolution choices are preserved.
+         */
+        private void installSurfaceSizeSync(ViewGroup decor) {
+            decor.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                             oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) {
+                    return;
+                }
+                // Let the new layout settle and Unity recreate its surface first.
+                decor.postDelayed(() -> syncSurfaceSizes(decor), 300L);
+            });
+        }
+
+        private static void syncSurfaceSizes(ViewGroup decor) {
+            ArrayList<SurfaceView> surfaces = new ArrayList<>();
+            collectSurfaceViews(decor, surfaces);
+            for (SurfaceView surface : surfaces) {
+                try {
+                    SurfaceHolder holder = surface.getHolder();
+                    if (holder == null) continue;
+                    Rect frame = holder.getSurfaceFrame();
+                    int width = surface.getWidth();
+                    int height = surface.getHeight();
+                    if (frame == null || width <= 0 || height <= 0) continue;
+                    if (frame.width() > width || frame.height() > height) {
+                        holder.setSizeFromLayout();
+                        Log.i("GameRuntime", "Surface " + frame.width() + "x" + frame.height()
+                                + " larger than view " + width + "x" + height + ": resized to layout");
+                    }
+                } catch (Throwable t) {
+                    Log.w("GameRuntime", "Could not sync SurfaceView size", t);
+                }
+            }
+        }
+
+        private static void collectSurfaceViews(ViewGroup group, ArrayList<SurfaceView> out) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child instanceof SurfaceView) {
+                    out.add((SurfaceView) child);
+                } else if (child instanceof ViewGroup) {
+                    collectSurfaceViews((ViewGroup) child, out);
+                }
+            }
+        }
+
+        /** Same check as the layout listener, for cases where a resize happens without a layout pass. */
+        private static void postSurfaceSync(Activity activity) {
+            try {
+                View decor = activity.getWindow().getDecorView();
+                if (decor instanceof ViewGroup) {
+                    decor.postDelayed(() -> syncSurfaceSizes((ViewGroup) decor), 300L);
+                }
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not schedule SurfaceView sync", t);
             }
         }
 
@@ -579,6 +653,7 @@ public final class GameRuntime {
             if (game) {
                 // The game's own onResume may have changed the orientation: put ours back and keep watching.
                 startOrientationWatch(activity);
+                postSurfaceSync(activity);
             }
         }
         @Override public void callActivityOnPause(Activity activity) {

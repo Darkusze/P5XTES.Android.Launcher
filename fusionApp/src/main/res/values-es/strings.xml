@@ -118,7 +118,7 @@
     <string name="translations_uninstalling">Desinstalando…</string>
     <string name="translations_uninstall_done_format">Desinstalado: se eliminaron %1$d archivos.</string>
     <string name="translations_uninstall_nothing">No hay nada que desinstalar.</string>
-    <string name="translations_texture_unavailable">Todavía no hay un paquete de texturas para Android publicado.</string>
+    <string name="translations_texture_unavailable">Todavía no hay un paquete de texturas publicado.</string>
     <string name="translations_texture_cleaned">Primero se eliminaron las texturas anteriores, así que solo quedan las nuevas.</string>
 
     <!-- P5X visual system -->

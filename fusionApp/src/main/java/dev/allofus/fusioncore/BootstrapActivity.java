@@ -154,6 +154,12 @@ public class BootstrapActivity extends AppCompatActivity {
 
         final int targetOrientation = resolveTargetOrientation(launcherComponent);
 
+        // Rotate the loading screen before the game activity is created. If the game activity starts
+        // while the window is still portrait, Unity initializes its surface with portrait metrics and
+        // One UI then renders the landscape frame zoomed/cropped (reported on Galaxy A53). The heavy
+        // preparation below gives the system time to finish the rotation.
+        applyBootstrapOrientation(targetOrientation);
+
         boolean useOriginalLibUnity = getIntent().getBooleanExtra(EXTRA_USE_ORIGINAL_LIBUNITY, false);
         boolean useIl2Cpp2Mono = getIntent().getBooleanExtra(EXTRA_USE_IL2CPP2MONO, false);
         FusionConfig config;
@@ -209,6 +215,9 @@ public class BootstrapActivity extends AppCompatActivity {
                     intentWrapped.putExtra(InstrumentationHooks.EXTRA_ORIGINAL_INTENT, intent);
                     intentWrapped.putExtra(InstrumentationHooks.EXTRA_FUSION_CONFIG, config);
                     intentWrapped.putExtra(InstrumentationHooks.EXTRA_TARGET_ORIENTATION, targetOrientation);
+                    // Re-apply right before the launch: guarantees the system already knows the
+                    // orientation the hosted activity must start with.
+                    applyBootstrapOrientation(targetOrientation);
                     startActivity(intentWrapped);
                     finish();
                 } catch (Throwable t) {
@@ -686,6 +695,26 @@ public class BootstrapActivity extends AppCompatActivity {
             Log.e(TAG, "Failed to extract zip from URI: " + uri, e);
             return false;
         }
+    }
+
+    /**
+     * Applies the game's target orientation to the loading screen, on the UI thread and idempotently.
+     * Called before the hosted activity is started so the system creates its window already in the
+     * final orientation: Unity then reads the landscape DisplayMetrics from the start instead of
+     * reporting a zoomed/cropped portrait surface on devices like the Galaxy A53.
+     */
+    private void applyBootstrapOrientation(int orientation) {
+        if (orientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) return;
+        runOnMainThread(() -> {
+            try {
+                if (getRequestedOrientation() != orientation) {
+                    setRequestedOrientation(orientation);
+                    Log.i(TAG, "Loading screen orientation set to " + orientation);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Could not apply the target orientation to the loading screen", e);
+            }
+        });
     }
 
     private int resolveTargetOrientation(ComponentName launcher) {

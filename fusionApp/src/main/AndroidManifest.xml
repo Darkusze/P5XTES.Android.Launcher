@@ -46,10 +46,12 @@
         <action android:name="android.intent.action.MAIN" />
       </intent-filter>
     </activity>
+    <!-- Not "locked": BootstrapActivity rotates to the game's target orientation before the game
+         activity is created, so Unity never initializes its surface with portrait metrics. -->
     <activity
         android:name="dev.allofus.fusioncore.BootstrapActivity"
         android:theme="@style/P5XTheme"
-        android:screenOrientation="locked"
+        android:screenOrientation="unspecified"
         android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
         android:launchMode="singleTask"
         android:exported="false" />
@@ -71,19 +73,25 @@
     <receiver
         android:name="dev.allofus.fusioncore.UpdateInstallReceiver"
         android:exported="false" />
-    <!-- StubActivity for dynamic loading of unregistered activities -->
+    <!-- StubActivity for dynamic loading of unregistered activities.
+         StubActivity is sensorLandscape (P5X is landscape-only) so the hosted Unity window is created
+         already landscape; resizeableActivity=true stops Samsung One UI from putting it in
+         aspect-ratio/density compatibility mode (which re-scales the surface and crops it). -->
     <activity
         android:name="dev.allofus.fusioncore.SecondaryStubActivity"
         android:theme="@style/UnityThemeSelector"
         android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
         android:hardwareAccelerated="true"
+        android:resizeableActivity="true"
         android:launchMode="standard"
         android:exported="false" />
     <activity
         android:name="dev.allofus.fusioncore.StubActivity"
         android:theme="@style/UnityThemeSelector"
+        android:screenOrientation="sensorLandscape"
         android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
         android:hardwareAccelerated="true"
+        android:resizeableActivity="true"
         android:launchMode="singleTask"
         android:exported="false" />
   </application>

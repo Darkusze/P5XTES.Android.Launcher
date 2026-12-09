@@ -33,12 +33,10 @@ import java.util.Set;
  * Packs are looked up by file name (so new versions are found without changing the app):
  * "P5XTESAL.Android.x.y.z.zip" (the base package: only BepInEx/plugins/P5XTES.FastTranslator.dll —
  * Fusion Core deploys BepInEx itself when the game starts), "Only.text.translation.x.y.z.zip"
- * (Translation/es/Text) and "Android.Texture.Translation.zip" (PNGs + pc_sprite_map.json for
- * Translation/es/Texture). The translation engine P5XTES.FastTranslator is net10.0 / FusionCore and
- * ships without YamlDotNet.dll; the ID hider plugin lives in the app assets ({@link ProfileIdHider}).
- * <p>
- * The PC texture pack ("Only.texture.translation...") is deliberately ignored: most PC textures do not work on
- * Android, so the Android build has its own pack.
+ * (Translation/es/Text) and "Only.texture.translation.x.y.z.zip" (PNGs + pc_sprite_map.json for
+ * Translation/es/Texture). The texture pack is the same one the PC patcher consumes: PC and Android
+ * textures are fully compatible. The translation engine P5XTES.FastTranslator is net10.0 / FusionCore
+ * and ships without YamlDotNet.dll; the ID hider plugin lives in the app assets ({@link ProfileIdHider}).
  */
 public final class TranslationInstaller {
     private static final String TAG = "P5XTES";
@@ -54,7 +52,8 @@ public final class TranslationInstaller {
         BUNDLE("p5xtesal.android"),
         /** Downloaded text pack ("Only.text.translation.x.y.z.zip") for Translation/es/Text. */
         TEXT("text.translation"),
-        TEXTURE("android.texture.translation");
+        /** Shared PC/Android texture pack ("Only.texture.translation.x.y.z.zip") for Translation/es/Texture. */
+        TEXTURE("only.texture.translation");
 
         final String namePart;
 
@@ -102,8 +101,8 @@ public final class TranslationInstaller {
                 String url = asset.optString("browser_download_url", "");
                 if (url.isEmpty() || !name.toLowerCase(Locale.ROOT).endsWith(".zip")) continue;
 
-                // "P5XTESAL Android 1.0.0.zip", "Only text translation 2.9.2.zip", "Android_Texture-Translation..."
-                // all normalise the same way.
+                // "P5XTESAL Android 1.0.0.zip", "Only text translation 2.9.2.zip",
+                // "Only_texture-translation 2.9.2.zip" all normalise the same way.
                 String normalised = name.toLowerCase(Locale.ROOT).replaceAll("[\\s_-]+", ".");
                 for (Kind kind : Kind.values()) {
                     if (!found.containsKey(kind) && normalised.contains(kind.namePart)) {

@@ -122,7 +122,7 @@
     <string name="translations_uninstalling">Uninstalling…</string>
     <string name="translations_uninstall_done_format">Uninstalled: %1$d files removed.</string>
     <string name="translations_uninstall_nothing">There is nothing to uninstall.</string>
-    <string name="translations_texture_unavailable">There is no texture pack for Android published yet.</string>
+    <string name="translations_texture_unavailable">There is no texture pack published yet.</string>
     <string name="translations_texture_cleaned">The previous textures were removed first, so only the new ones remain.</string>
 
     <!-- P5X visual system -->
