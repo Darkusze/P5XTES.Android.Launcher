@@ -344,56 +344,55 @@ public final class GameRuntime {
             }
         }
 
+        private static boolean windowSessionHooked;
+
         /**
          * Ensures WindowManager windows added by the game activity report the host package name rather than
          * the virtual game package. Otherwise Android's GameManagerService/GOS compat scaling (e.g. 0.75x on
          * Samsung devices) shrinks the window compat frame while the host process renders SurfaceView at 1.0x,
          * cropping and zooming the game.
+         * <p>
+         * Note: we hook WindowManagerGlobal.sWindowSession (and the window's own LayoutParams) rather than
+         * replacing Activity/Window.mWindowManager with a Proxy, because Dialog.<init> -> Window.setWindowManager
+         * casts mWindowManager directly to WindowManagerImpl.
          */
-        private void wrapActivityWindowManager(Activity activity, String hostPackage, String gamePackage) {
-            Window window = activity.getWindow();
-            if (window != null) {
-                WindowManager.LayoutParams attrs = window.getAttributes();
-                if (attrs != null && (attrs.packageName == null || gamePackage.equals(attrs.packageName))) {
-                    attrs.packageName = hostPackage;
-                }
-            }
-            wrapWindowManagerField(Activity.class, activity, "mWindowManager", hostPackage, gamePackage);
-            if (window != null) {
-                wrapWindowManagerField(Window.class, window, "mWindowManager", hostPackage, gamePackage);
-            }
-        }
-
-        private void wrapWindowManagerField(Class<?> ownerClass, Object target, String fieldName,
-                                            String hostPackage, String gamePackage) {
+        private static synchronized void installWindowSessionHook(String hostPackage, String gamePackage) {
+            if (windowSessionHooked) return;
+            windowSessionHooked = true;
             try {
-                Field field = ownerClass.getDeclaredField(fieldName);
-                field.setAccessible(true);
-                Object current = field.get(target);
-                if (!(current instanceof WindowManager originalWm) || Proxy.isProxyClass(current.getClass())) {
+                Class<?> globalClass = Class.forName("android.view.WindowManagerGlobal");
+                Method getSession = globalClass.getDeclaredMethod("getWindowSession");
+                getSession.setAccessible(true);
+                Object originalSession = getSession.invoke(null);
+                if (originalSession == null || Proxy.isProxyClass(originalSession.getClass())) {
                     return;
                 }
-                WindowManager proxy = (WindowManager) Proxy.newProxyInstance(
-                        WindowManager.class.getClassLoader(),
-                        new Class<?>[] {WindowManager.class},
+                Class<?> sessionInterface = Class.forName("android.view.IWindowSession");
+                Object proxy = Proxy.newProxyInstance(
+                        GameRuntime.class.getClassLoader(),
+                        new Class<?>[] {sessionInterface},
                         (p, method, args) -> {
-                            String name = method.getName();
-                            if (("addView".equals(name) || "updateViewLayout".equals(name))
-                                    && args != null && args.length >= 2
-                                    && args[1] instanceof WindowManager.LayoutParams lp) {
-                                if (lp.packageName == null || gamePackage.equals(lp.packageName)) {
-                                    lp.packageName = hostPackage;
+                            if (args != null) {
+                                for (Object arg : args) {
+                                    if (arg instanceof WindowManager.LayoutParams lp) {
+                                        if (lp.packageName == null || gamePackage.equals(lp.packageName)) {
+                                            lp.packageName = hostPackage;
+                                        }
+                                    }
                                 }
                             }
                             try {
-                                return method.invoke(originalWm, args);
+                                return method.invoke(originalSession, args);
                             } catch (InvocationTargetException e) {
                                 throw e.getCause();
                             }
                         });
-                field.set(target, proxy);
+                Field sessionField = globalClass.getDeclaredField("sWindowSession");
+                sessionField.setAccessible(true);
+                sessionField.set(null, proxy);
+                Log.i("GameRuntime", "Installed WindowSession package hook");
             } catch (Throwable t) {
-                Log.w("GameRuntime", "Could not wrap " + ownerClass.getSimpleName() + "." + fieldName, t);
+                Log.w("GameRuntime", "Could not hook WindowManagerGlobal.sWindowSession", t);
             }
         }
 
@@ -406,7 +405,16 @@ public final class GameRuntime {
                 Field base = ContextWrapper.class.getDeclaredField("mBase");
                 base.setAccessible(true);
                 base.set(activity, new CustomContextWrapper(gameContext, fusionBase));
-                wrapActivityWindowManager(activity, fusionBase.getPackageName(), gameContext.getPackageName());
+                String hostPackage = fusionBase.getPackageName();
+                String gamePackage = gameContext.getPackageName();
+                installWindowSessionHook(hostPackage, gamePackage);
+                Window window = activity.getWindow();
+                if (window != null) {
+                    WindowManager.LayoutParams attrs = window.getAttributes();
+                    if (attrs != null && (attrs.packageName == null || gamePackage.equals(attrs.packageName))) {
+                        attrs.packageName = hostPackage;
+                    }
+                }
                 if (gameApplication != null) {
                     Field application = Activity.class.getDeclaredField("mApplication");
                     application.setAccessible(true);
