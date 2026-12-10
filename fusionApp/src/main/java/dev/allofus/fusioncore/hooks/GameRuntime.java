@@ -7,6 +7,7 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -19,6 +20,8 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -368,7 +371,7 @@ public final class GameRuntime {
                     ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
                     Context loadingTheme = new ContextThemeWrapper(fusionBase, androidx.appcompat.R.style.Theme_AppCompat);
                     decor.addView(LayoutInflater.from(loadingTheme).inflate(R.layout.loading_view, decor, false));
-                    installSurfaceSizeSync(decor);
+                    installSurfaceSizeSync(activity, decor);
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot prepare activity", e);
@@ -378,43 +381,90 @@ public final class GameRuntime {
         /**
          * Unity builds its SurfaceView during onCreate. Because the hosted activity declares
          * orientation/screenSize in {@code configChanges}, rotation does not recreate it: some One UI
-         * builds keep the portrait surface frame and composite it against the landscape viewport,
-         * which shows the game zoomed and cropped in a corner (reported on Galaxy A53).
+         * builds keep the portrait (or pre-rotation) surface frame and composite it against the
+         * landscape viewport, which shows the game zoomed and cropped in a corner (Galaxy A53).
          * <p>
-         * On every decor size change we only <em>shrink</em> a SurfaceView buffer that is larger than
-         * its view. A correct surface (or a deliberately smaller one) is never touched, so healthy
-         * devices and Unity's own resolution choices are preserved.
+         * On every decor size change, and again on resume, the surface frame is compared with the real
+         * window size. When they differ in landscape ({@code viewportWidth > viewportHeight}) the holder
+         * is first told to use the layout and then pinned with {@code setFixedSize(width, height)}: the
+         * first call adopts the view geometry, the second forces Unity's surface to the exact window size
+         * that One UI is compositing. Immersive settings (cutout + fullscreen) are re-applied at the same
+         * time so the pinned surface matches the window that is actually visible.
          */
-        private void installSurfaceSizeSync(ViewGroup decor) {
+        private void installSurfaceSizeSync(Activity activity, ViewGroup decor) {
             decor.addOnLayoutChangeListener((view, left, top, right, bottom,
                                              oldLeft, oldTop, oldRight, oldBottom) -> {
                 if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) {
                     return;
                 }
                 // Let the new layout settle and Unity recreate its surface first.
-                decor.postDelayed(() -> syncSurfaceSizes(decor), 300L);
+                decor.postDelayed(() -> syncSurfaceSizes(activity, decor), 300L);
             });
         }
 
-        private static void syncSurfaceSizes(ViewGroup decor) {
+        private static void syncSurfaceSizes(Activity activity, ViewGroup decor) {
+            int viewportWidth = decor.getWidth();
+            int viewportHeight = decor.getHeight();
+            if (viewportWidth <= 0 || viewportHeight <= 0) {
+                // Decor not measured yet (early resume): fall back to the display metrics so a
+                // pending surface can still be pinned to the current window.
+                android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+                viewportWidth = metrics.widthPixels;
+                viewportHeight = metrics.heightPixels;
+            }
+            boolean landscape = viewportWidth > viewportHeight;
+
             ArrayList<SurfaceView> surfaces = new ArrayList<>();
             collectSurfaceViews(decor, surfaces);
+            boolean changed = false;
             for (SurfaceView surface : surfaces) {
                 try {
                     SurfaceHolder holder = surface.getHolder();
                     if (holder == null) continue;
+                    if (surface.getWidth() <= 0 || surface.getHeight() <= 0) continue;
                     Rect frame = holder.getSurfaceFrame();
-                    int width = surface.getWidth();
-                    int height = surface.getHeight();
-                    if (frame == null || width <= 0 || height <= 0) continue;
-                    if (frame.width() > width || frame.height() > height) {
-                        holder.setSizeFromLayout();
-                        Log.i("GameRuntime", "Surface " + frame.width() + "x" + frame.height()
-                                + " larger than view " + width + "x" + height + ": resized to layout");
+                    if (frame == null) continue;
+                    boolean mismatch = frame.width() != viewportWidth
+                            || frame.height() != viewportHeight;
+                    if (!mismatch) continue;
+
+                    // Adopt the view geometry first, then pin the buffer to the real landscape
+                    // viewport. Some One UI builds ignore setSizeFromLayout() alone when the
+                    // activity was created before rotation finished.
+                    holder.setSizeFromLayout();
+                    if (landscape) {
+                        holder.setFixedSize(viewportWidth, viewportHeight);
                     }
+                    changed = true;
+                    Log.i("GameRuntime", "Surface " + frame.width() + "x" + frame.height()
+                            + " != viewport " + viewportWidth + "x" + viewportHeight
+                            + ": resized to layout" + (landscape ? " + fixed" : ""));
                 } catch (Throwable t) {
                     Log.w("GameRuntime", "Could not sync SurfaceView size", t);
                 }
+            }
+            if (changed) {
+                reapplyImmersiveWindow(activity);
+            }
+        }
+
+        /**
+         * Keeps the hosted window edge to edge after a resize: short-edge cutout mode plus fullscreen
+         * flags must survive the surface re-pin, otherwise One UI can re-inset the window while the
+         * buffer keeps the old size (the crop returns).
+         */
+        private static void reapplyImmersiveWindow(Activity activity) {
+            try {
+                Window window = activity.getWindow();
+                if (window == null) return;
+                InstrumentationHooks.applyHostWindow(activity);
+                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.setDecorFitsSystemWindows(false);
+                }
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not re-apply immersive window", t);
             }
         }
 
@@ -429,12 +479,25 @@ public final class GameRuntime {
             }
         }
 
+        /**
+         * Only the main Unity activity carries the fusion config extra. Game SDK sub-activities
+         * (login dialogs and similar) keep their own window decoration and are never re-pinned.
+         */
+        private static boolean hostsUnitySurface(Activity activity) {
+            Intent intent = activity.getIntent();
+            return intent != null && intent.hasExtra(InstrumentationHooks.EXTRA_FUSION_CONFIG);
+        }
+
         /** Same check as the layout listener, for cases where a resize happens without a layout pass. */
         private static void postSurfaceSync(Activity activity) {
             try {
+                // The game's onResume may have re-decorated the window: restore it immediately.
+                reapplyImmersiveWindow(activity);
                 View decor = activity.getWindow().getDecorView();
                 if (decor instanceof ViewGroup) {
-                    decor.postDelayed(() -> syncSurfaceSizes((ViewGroup) decor), 300L);
+                    ViewGroup group = (ViewGroup) decor;
+                    group.post(() -> syncSurfaceSizes(activity, group));
+                    group.postDelayed(() -> syncSurfaceSizes(activity, group), 300L);
                 }
             } catch (Throwable t) {
                 Log.w("GameRuntime", "Could not schedule SurfaceView sync", t);
@@ -653,7 +716,7 @@ public final class GameRuntime {
             if (game) {
                 // The game's own onResume may have changed the orientation: put ours back and keep watching.
                 startOrientationWatch(activity);
-                postSurfaceSync(activity);
+                if (hostsUnitySurface(activity)) postSurfaceSync(activity);
             }
         }
         @Override public void callActivityOnPause(Activity activity) {

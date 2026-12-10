@@ -139,15 +139,21 @@ El juego no se declara en el manifiesto: `GameRuntime.GameInstrumentation.newAct
 de actividad del juego dentro de la entrada de manifiesto de `StubActivity`/`SecondaryStubActivity`.
 Por eso los atributos de ventana y orientación del host son los que ve el sistema:
 
-- `StubActivity` declara `screenOrientation="sensorLandscape"` (P5X es landscape-only) y
-  `resizeableActivity="true"`. Así Unity se crea ya en horizontal y Samsung One UI no lo mete en el
-  modo de compatibilidad de aspecto/densidad que reescala y recorta el surface (Galaxy A53).
+- `StubActivity` declara `screenOrientation="sensorLandscape"` (P5X es landscape-only),
+  `resizeableActivity="true"` y `configChanges` con `orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden`
+  (dentro de un conjunto más amplio). `<application>` también declara `resizeableActivity="true"` (sin tocar
+  `extractNativeLibs="true"`). Así Unity se crea ya en horizontal y Samsung One UI no lo mete en el modo de
+  compatibilidad de aspecto/densidad que reescala y recorta el surface (Galaxy A53).
 - `BootstrapActivity` ya no está `locked`: `applyBootstrapOrientation` le aplica la orientación
   objetivo en cuanto se resuelve, antes de `startActivity`, y la reaplica justo antes del lanzamiento.
   El juego nunca arranca con `DisplayMetrics` verticales.
 - `InstrumentationHooks.applyHostWindow` (solo actividad principal, antes de su `onCreate`) fija
   `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` (API 28+), `setDecorFitsSystemWindows(false)` (API 30+)
   y `MATCH_PARENT`, para que la ventana coincida con las métricas reales que Unity usa al renderizar.
-- `GameRuntime` instala un `OnLayoutChangeListener` en el decor: al cambiar de tamaño solo **encoge**
-  un `SurfaceView` cuyo `SurfaceFrame` sea mayor que su viewport (`setSizeFromLayout`). Nunca agranda
-  ni mueve surfaces correctos, así que no altera la resolución elegida por Unity en equipos sanos.
+- `GameRuntime` sincroniza el `SurfaceView` tanto en el `OnLayoutChangeListener` del decor como en
+  `onResume`: compara el `SurfaceFrame` con el viewport real y, si no coinciden en landscape
+  (`viewportWidth > viewportHeight`), llama a `holder.setSizeFromLayout()` **y** a
+  `holder.setFixedSize(viewportWidth, viewportHeight)`. Tras reajustar, reaplica el modo inmersivo
+  (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `FLAG_FULLSCREEN`, `FLAG_LAYOUT_NO_LIMITS`,
+  `setDecorFitsSystemWindows(false)`). Si el frame ya coincide no se toca, así que los equipos sanos
+  conservan la resolución elegida por Unity.
