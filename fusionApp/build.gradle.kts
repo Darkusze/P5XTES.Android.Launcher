@@ -33,8 +33,8 @@ android {
         minSdk = 24
         targetSdk = 36
         applicationId = "com.Darkusze.p5xtes"
-        versionCode = 6
-        versionName = "1.1.1"
+        versionCode = 8
+        versionName = "1.1.3"
         ndk {
             abiFilters.add("arm64-v8a")
             // abiFilters.add("armeabi-v7a")

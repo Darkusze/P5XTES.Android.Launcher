@@ -133,27 +133,33 @@ Un `.cfg` heredado con `TargetLanguage = en` se muestra como Off y ningún chip 
 | UI, manifiestos, preferencias de pack | `TranslationsActivity.java`, `FusionSettings.java` |
 | Assets binarios | `fusionApp/src/main/assets/{BepInEx,dotnet,il2cpp2mono}-arm64.zip`, `P5XProfileIDHider.dll` |
 
-## 10. Ventana anfitriona de Unity (One UI / rotación)
+## 10. Ventana anfitriona de Unity (One UI / Galaxy A53)
 
 El juego no se declara en el manifiesto: `GameRuntime.GameInstrumentation.newActivity` crea la clase
 de actividad del juego dentro de la entrada de manifiesto de `StubActivity`/`SecondaryStubActivity`.
-Por eso los atributos de ventana y orientación del host son los que ve el sistema:
+El zoom/recorte en Samsung no era un problema de orientación del stub ni del tamaño del `SurfaceView`
+(forzar `setFixedSize`/`FLAG_LAYOUT_NO_LIMITS` lo empeoraba). El parche que funciona en un A53 real:
 
-- `StubActivity` declara `screenOrientation="sensorLandscape"` (P5X es landscape-only),
-  `resizeableActivity="true"` y `configChanges` con `orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden`
-  (dentro de un conjunto más amplio). `<application>` también declara `resizeableActivity="true"` (sin tocar
-  `extractNativeLibs="true"`). Así Unity se crea ya en horizontal y Samsung One UI no lo mete en el modo de
-  compatibilidad de aspecto/densidad que reescala y recorta el surface (Galaxy A53).
-- `BootstrapActivity` ya no está `locked`: `applyBootstrapOrientation` le aplica la orientación
-  objetivo en cuanto se resuelve, antes de `startActivity`, y la reaplica justo antes del lanzamiento.
-  El juego nunca arranca con `DisplayMetrics` verticales.
-- `InstrumentationHooks.applyHostWindow` (solo actividad principal, antes de su `onCreate`) fija
-  `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` (API 28+), `setDecorFitsSystemWindows(false)` (API 30+)
-  y `MATCH_PARENT`, para que la ventana coincida con las métricas reales que Unity usa al renderizar.
-- `GameRuntime` sincroniza el `SurfaceView` tanto en el `OnLayoutChangeListener` del decor como en
-  `onResume`: compara el `SurfaceFrame` con el viewport real y, si no coinciden en landscape
-  (`viewportWidth > viewportHeight`), llama a `holder.setSizeFromLayout()` **y** a
-  `holder.setFixedSize(viewportWidth, viewportHeight)`. Tras reajustar, reaplica el modo inmersivo
-  (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`, `FLAG_FULLSCREEN`, `FLAG_LAYOUT_NO_LIMITS`,
-  `setDecorFitsSystemWindows(false)`). Si el frame ya coincide no se toca, así que los equipos sanos
-  conservan la resolución elegida por Unity.
+- **Manifiesto**: `<meta-data android:name="unity.render-outside-safearea" android:value="False" />`.
+  Con `True`, Unity renderiza fuera del área segura y en One UI el marco escalado no coincide con la
+  ventana. `BootstrapActivity` sigue en `locked`, y ni `<application>` ni los stubs declaran
+  `resizeableActivity`/`screenOrientation`; se conservan `extractNativeLibs="true"`, los servicios y
+  el `configChanges` de los stubs.
+- **Recursos del juego sincronizados**: `GameRuntime.syncGameResourcesConfiguration` copia la
+  `Configuration` y las `DisplayMetrics` del host a `gameContext.getResources()`. Se llama en
+  `prepare()` (antes de que Unity lea métricas), en `onResume` y en cada tick del watcher de
+  orientación. Así el juego nunca arranca con métricas verticales aunque el bootstrap esté `locked`.
+- **Paquete del host en las ventanas**: Samsung GameManagerService/GOS aplica escalado de
+  compatibilidad (p. ej. 0,75×) cuando el `LayoutParams.packageName` es el paquete virtual del juego,
+  mientras el `SurfaceView` se renderiza a 1,0×. Por eso:
+  - `CustomContextWrapper.getOpPackageName()` y `getBasePackageName()` devuelven el paquete del host
+    (`BuildConfig.APPLICATION_ID`), que es el que `ViewRootImpl` usa para sembrar el `packageName`.
+  - `GameRuntime.installWindowSessionHook` envuelve `WindowManagerGlobal.sWindowSession`
+    (`IWindowSession`) y reescribe `LayoutParams.packageName` al paquete host en cada
+    `addView`/`updateViewLayout`. El flag `windowSessionHooked` solo se marca tras instalar el proxy.
+  - `prepare()` fija también `activity.getWindow().getAttributes().packageName = hostPackage`.
+- **Modo inmersivo/cutout**: `Utilities.applyWindowInsets` amplía el padding del loading view con los
+  _safe insets_ del `DisplayCutout` (API 28+), para que el contenido no quede bajo el notch mientras
+  Unity usa el área segura.
+- **SurfaceView**: `GameRuntime` no instala `OnLayoutChangeListener` ni llama a `setSizeFromLayout()` /
+  `setFixedSize()`. Unity gestiona libremente su propio búfer.

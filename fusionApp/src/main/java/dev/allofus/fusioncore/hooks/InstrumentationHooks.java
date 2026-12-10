@@ -4,11 +4,7 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.os.Build;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 
 
 import dev.allofus.fusioncore.BuildConfig;
@@ -64,38 +60,6 @@ public class InstrumentationHooks {
             }
         } catch (Exception e) {
             Log.e(TAG, "Failed to enforce target orientation", e);
-        }
-    }
-
-    /**
-     * Fullscreen window settings for the hosted Unity activity, applied before its onCreate builds
-     * the player view.
-     * <p>
-     * On devices with a display cutout (Samsung One UI, e.g. Galaxy A53) the default cutout mode lets
-     * the system inset the window while Unity keeps rendering at the real display resolution, so the
-     * first landscape frame appears zoomed and cropped in a corner. SHORT_EDGES aligns the window with
-     * the real metrics; decorFitsSystemWindows(false) keeps the Unity surface edge to edge, matching
-     * the "render outside safe area" metadata already declared by the launcher.
-     */
-    static void applyHostWindow(Activity activity) {
-        try {
-            Window window = activity.getWindow();
-            if (window == null) return;
-            WindowManager.LayoutParams attributes = window.getAttributes();
-            // Fill the display: the hosted Unity surface must never inherit a compatibility
-            // container size from Android's aspect-ratio/density scaling.
-            attributes.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            attributes.height = ViewGroup.LayoutParams.MATCH_PARENT;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                attributes.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            }
-            window.setAttributes(attributes);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false);
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to configure the hosted window", e);
         }
     }
 

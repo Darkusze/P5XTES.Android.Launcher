@@ -6,8 +6,6 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.graphics.Rect;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -16,9 +14,6 @@ import android.os.UserHandle;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -28,6 +23,7 @@ import java.util.ArrayList;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -329,6 +325,77 @@ public final class GameRuntime {
             }
         }
 
+        /**
+         * Keeps the game's Resources configuration/metrics aligned with the host activity's window (e.g. after
+         * rotating from BootstrapActivity's locked portrait to the game's landscape).
+         */
+        @SuppressWarnings("deprecation")
+        private void syncGameResourcesConfiguration(Context fusionBase) {
+            if (fusionBase == null) return;
+            try {
+                android.content.res.Resources fusionRes = fusionBase.getResources();
+                android.content.res.Resources gameRes = gameContext.getResources();
+                android.content.res.Configuration targetConfig = fusionRes.getConfiguration();
+                if (!targetConfig.equals(gameRes.getConfiguration())) {
+                    gameRes.updateConfiguration(targetConfig, fusionRes.getDisplayMetrics());
+                }
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not sync game resources configuration", t);
+            }
+        }
+
+        private static boolean windowSessionHooked;
+
+        /**
+         * Ensures WindowManager windows added by the game activity report the host package name rather than
+         * the virtual game package. Otherwise Android's GameManagerService/GOS compat scaling (e.g. 0.75x on
+         * Samsung devices) shrinks the window compat frame while the host process renders SurfaceView at 1.0x,
+         * cropping and zooming the game.
+         * <p>
+         * Note: we hook WindowManagerGlobal.sWindowSession (and the window's own LayoutParams) rather than
+         * replacing Activity/Window.mWindowManager with a Proxy, because Dialog.<init> -> Window.setWindowManager
+         * casts mWindowManager directly to WindowManagerImpl.
+         */
+        private static synchronized void installWindowSessionHook(String hostPackage, String gamePackage) {
+            if (windowSessionHooked) return;
+            try {
+                Class<?> globalClass = Class.forName("android.view.WindowManagerGlobal");
+                Method getSession = globalClass.getDeclaredMethod("getWindowSession");
+                getSession.setAccessible(true);
+                Object originalSession = getSession.invoke(null);
+                if (originalSession == null || Proxy.isProxyClass(originalSession.getClass())) {
+                    return;
+                }
+                Class<?> sessionInterface = Class.forName("android.view.IWindowSession");
+                Object proxy = Proxy.newProxyInstance(
+                        GameRuntime.class.getClassLoader(),
+                        new Class<?>[] {sessionInterface},
+                        (p, method, args) -> {
+                            if (args != null) {
+                                for (Object arg : args) {
+                                    if (arg instanceof WindowManager.LayoutParams lp) {
+                                        if (lp.packageName == null || gamePackage.equals(lp.packageName)) {
+                                            lp.packageName = hostPackage;
+                                        }
+                                    }
+                                }
+                            }
+                            try {
+                                return method.invoke(originalSession, args);
+                            } catch (InvocationTargetException e) {
+                                throw e.getCause();
+                            }
+                        });
+                Field sessionField = globalClass.getDeclaredField("sWindowSession");
+                sessionField.setAccessible(true);
+                sessionField.set(null, proxy);
+                windowSessionHooked = true;
+                Log.i("GameRuntime", "Installed WindowSession package hook");
+            } catch (Throwable t) {
+                Log.w("GameRuntime", "Could not hook WindowManagerGlobal.sWindowSession", t);
+            }
+        }
+
         private void prepare(Activity activity) {
             Intent target = pendingIntents.remove(activity);
             if (target == null) return;
@@ -338,11 +405,22 @@ public final class GameRuntime {
                 Field base = ContextWrapper.class.getDeclaredField("mBase");
                 base.setAccessible(true);
                 base.set(activity, new CustomContextWrapper(gameContext, fusionBase));
+                String hostPackage = fusionBase.getPackageName();
+                String gamePackage = gameContext.getPackageName();
+                installWindowSessionHook(hostPackage, gamePackage);
+                Window window = activity.getWindow();
+                if (window != null) {
+                    WindowManager.LayoutParams attrs = window.getAttributes();
+                    if (attrs != null && (attrs.packageName == null || gamePackage.equals(attrs.packageName))) {
+                        attrs.packageName = hostPackage;
+                    }
+                }
                 if (gameApplication != null) {
                     Field application = Activity.class.getDeclaredField("mApplication");
                     application.setAccessible(true);
                     application.set(activity, gameApplication);
                 }
+                syncGameResourcesConfiguration(fusionBase);
                 Field resources = ContextThemeWrapper.class.getDeclaredField("mResources");
                 resources.setAccessible(true);
                 // Pin the activity to the game's own Resources. With null, ContextThemeWrapper rebuilds them
@@ -365,142 +443,12 @@ public final class GameRuntime {
                 }
                 InstrumentationHooks.applyTargetOrientation(activity);
                 if (target.hasExtra(InstrumentationHooks.EXTRA_FUSION_CONFIG)) {
-                    // Only the main Unity activity gets cutout/edge-to-edge: game SDK sub-activities
-                    // (login dialogs and similar) keep their normal window decoration.
-                    InstrumentationHooks.applyHostWindow(activity);
                     ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
                     Context loadingTheme = new ContextThemeWrapper(fusionBase, androidx.appcompat.R.style.Theme_AppCompat);
                     decor.addView(LayoutInflater.from(loadingTheme).inflate(R.layout.loading_view, decor, false));
-                    installSurfaceSizeSync(activity, decor);
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot prepare activity", e);
-            }
-        }
-
-        /**
-         * Unity builds its SurfaceView during onCreate. Because the hosted activity declares
-         * orientation/screenSize in {@code configChanges}, rotation does not recreate it: some One UI
-         * builds keep the portrait (or pre-rotation) surface frame and composite it against the
-         * landscape viewport, which shows the game zoomed and cropped in a corner (Galaxy A53).
-         * <p>
-         * On every decor size change, and again on resume, the surface frame is compared with the real
-         * window size. When they differ in landscape ({@code viewportWidth > viewportHeight}) the holder
-         * is first told to use the layout and then pinned with {@code setFixedSize(width, height)}: the
-         * first call adopts the view geometry, the second forces Unity's surface to the exact window size
-         * that One UI is compositing. Immersive settings (cutout + fullscreen) are re-applied at the same
-         * time so the pinned surface matches the window that is actually visible.
-         */
-        private void installSurfaceSizeSync(Activity activity, ViewGroup decor) {
-            decor.addOnLayoutChangeListener((view, left, top, right, bottom,
-                                             oldLeft, oldTop, oldRight, oldBottom) -> {
-                if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) {
-                    return;
-                }
-                // Let the new layout settle and Unity recreate its surface first.
-                decor.postDelayed(() -> syncSurfaceSizes(activity, decor), 300L);
-            });
-        }
-
-        private static void syncSurfaceSizes(Activity activity, ViewGroup decor) {
-            int viewportWidth = decor.getWidth();
-            int viewportHeight = decor.getHeight();
-            if (viewportWidth <= 0 || viewportHeight <= 0) {
-                // Decor not measured yet (early resume): fall back to the display metrics so a
-                // pending surface can still be pinned to the current window.
-                android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-                viewportWidth = metrics.widthPixels;
-                viewportHeight = metrics.heightPixels;
-            }
-            boolean landscape = viewportWidth > viewportHeight;
-
-            ArrayList<SurfaceView> surfaces = new ArrayList<>();
-            collectSurfaceViews(decor, surfaces);
-            boolean changed = false;
-            for (SurfaceView surface : surfaces) {
-                try {
-                    SurfaceHolder holder = surface.getHolder();
-                    if (holder == null) continue;
-                    if (surface.getWidth() <= 0 || surface.getHeight() <= 0) continue;
-                    Rect frame = holder.getSurfaceFrame();
-                    if (frame == null) continue;
-                    boolean mismatch = frame.width() != viewportWidth
-                            || frame.height() != viewportHeight;
-                    if (!mismatch) continue;
-
-                    // Adopt the view geometry first, then pin the buffer to the real landscape
-                    // viewport. Some One UI builds ignore setSizeFromLayout() alone when the
-                    // activity was created before rotation finished.
-                    holder.setSizeFromLayout();
-                    if (landscape) {
-                        holder.setFixedSize(viewportWidth, viewportHeight);
-                    }
-                    changed = true;
-                    Log.i("GameRuntime", "Surface " + frame.width() + "x" + frame.height()
-                            + " != viewport " + viewportWidth + "x" + viewportHeight
-                            + ": resized to layout" + (landscape ? " + fixed" : ""));
-                } catch (Throwable t) {
-                    Log.w("GameRuntime", "Could not sync SurfaceView size", t);
-                }
-            }
-            if (changed) {
-                reapplyImmersiveWindow(activity);
-            }
-        }
-
-        /**
-         * Keeps the hosted window edge to edge after a resize: short-edge cutout mode plus fullscreen
-         * flags must survive the surface re-pin, otherwise One UI can re-inset the window while the
-         * buffer keeps the old size (the crop returns).
-         */
-        private static void reapplyImmersiveWindow(Activity activity) {
-            try {
-                Window window = activity.getWindow();
-                if (window == null) return;
-                InstrumentationHooks.applyHostWindow(activity);
-                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    window.setDecorFitsSystemWindows(false);
-                }
-            } catch (Throwable t) {
-                Log.w("GameRuntime", "Could not re-apply immersive window", t);
-            }
-        }
-
-        private static void collectSurfaceViews(ViewGroup group, ArrayList<SurfaceView> out) {
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View child = group.getChildAt(i);
-                if (child instanceof SurfaceView) {
-                    out.add((SurfaceView) child);
-                } else if (child instanceof ViewGroup) {
-                    collectSurfaceViews((ViewGroup) child, out);
-                }
-            }
-        }
-
-        /**
-         * Only the main Unity activity carries the fusion config extra. Game SDK sub-activities
-         * (login dialogs and similar) keep their own window decoration and are never re-pinned.
-         */
-        private static boolean hostsUnitySurface(Activity activity) {
-            Intent intent = activity.getIntent();
-            return intent != null && intent.hasExtra(InstrumentationHooks.EXTRA_FUSION_CONFIG);
-        }
-
-        /** Same check as the layout listener, for cases where a resize happens without a layout pass. */
-        private static void postSurfaceSync(Activity activity) {
-            try {
-                // The game's onResume may have re-decorated the window: restore it immediately.
-                reapplyImmersiveWindow(activity);
-                View decor = activity.getWindow().getDecorView();
-                if (decor instanceof ViewGroup) {
-                    ViewGroup group = (ViewGroup) decor;
-                    group.post(() -> syncSurfaceSizes(activity, group));
-                    group.postDelayed(() -> syncSurfaceSizes(activity, group), 300L);
-                }
-            } catch (Throwable t) {
-                Log.w("GameRuntime", "Could not schedule SurfaceView sync", t);
             }
         }
 
@@ -711,12 +659,16 @@ public final class GameRuntime {
         }
         @Override public void callActivityOnResume(Activity activity) {
             boolean game = gameActivities.contains(activity);
-            if (game) InstrumentationHooks.applyTargetOrientation(activity);
+            if (game) {
+                InstrumentationHooks.applyTargetOrientation(activity);
+                if (activity.getBaseContext() instanceof CustomContextWrapper wrapper) {
+                    syncGameResourcesConfiguration(wrapper.getOriginalActivity());
+                }
+            }
             original.callActivityOnResume(activity);
             if (game) {
                 // The game's own onResume may have changed the orientation: put ours back and keep watching.
                 startOrientationWatch(activity);
-                if (hostsUnitySurface(activity)) postSurfaceSync(activity);
             }
         }
         @Override public void callActivityOnPause(Activity activity) {
@@ -743,6 +695,9 @@ public final class GameRuntime {
             Runnable watcher = new Runnable() {
                 @Override public void run() {
                     InstrumentationHooks.enforceTargetOrientation(activity);
+                    if (activity.getBaseContext() instanceof CustomContextWrapper wrapper) {
+                        syncGameResourcesConfiguration(wrapper.getOriginalActivity());
+                    }
                     orientationHandler.postDelayed(this, ORIENTATION_WATCH_INTERVAL_MS);
                 }
             };

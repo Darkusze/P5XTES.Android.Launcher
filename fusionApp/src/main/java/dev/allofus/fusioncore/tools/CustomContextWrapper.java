@@ -162,6 +162,18 @@ public class CustomContextWrapper extends ContextWrapper {
     }
 
     @Override
+    @androidx.annotation.NonNull
+    public String getOpPackageName() {
+        return this.fusionContext.getPackageName();
+    }
+
+    /** Overrides hidden Context.getBasePackageName() used by ViewRootImpl for WindowManager.LayoutParams. */
+    @SuppressWarnings("unused")
+    public String getBasePackageName() {
+        return this.fusionContext.getPackageName();
+    }
+
+    @Override
     public Object getSystemService(String name) {
         return this.fusionContext.getSystemService(name);
     }
