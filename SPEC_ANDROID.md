@@ -163,3 +163,72 @@ El zoom/recorte en Samsung no era un problema de orientación del stub ni del ta
   Unity usa el área segura.
 - **SurfaceView**: `GameRuntime` no instala `OnLayoutChangeListener` ni llama a `setSizeFromLayout()` /
   `setFixedSize()`. Unity gestiona libremente su propio búfer.
+
+## 11. Estabilidad en Android 10–12 / Realme UI (`targetSdk = 36`)
+
+Cambios aplicados sobre el contenedor virtualizado para evitar cierres en transiciones de
+actividades puente (`com.wpsdk.unity.activity` / `com.wpsdk.global`) y pausas en Android 10–12
+(API 29–31, p. ej. Realme UI / ColorOS), sin alterar los invariantes de §10 ni FastTranslator:
+
+- **Compatibilidad de stdlib Java con API < 33 (`minSdk = 24`, Android 10–12)**:
+  - `Utilities` expone `readAllBytes(InputStream)` (bucle con `ByteArrayOutputStream`) y
+    `readFileBytes(File)` para sustituir `InputStream.readAllBytes()` (API 33+, que fallaba con
+    `NoSuchMethodError` en `Utilities.readMarker` en Android 11) y `Files.readAllBytes(file.toPath())`
+    (API 26+) en `FastTranslatorConfig`.
+  - Eliminadas también llamadas no disponibles en API < 31/30 sin desugaring: `"=".repeat(50)` en
+    `CrashDetector` (constante `SEPARATOR`), `List.of(path)` en `NativeLibraryManager`
+    (`Collections.singletonList`) y `Objects.requireNonNullElse` en `BootstrapActivity`.
+- **Protección de reflexión en API < 33 (`GameRuntime.pinGameResources`)**:
+  - `pinGameResources()` (así como los volcados de diagnóstico de campos en `logDiagnostics()`)
+    envuelve `Class.getDeclaredFields()` / `Field.getType()` en
+    `catch (LinkageError | TypeNotPresentException)`. En Android 10–12 (API < 33), las subclases de
+    `Activity` del juego/SDK que referencian APIs modernas como `android.window.OnBackInvokedCallback`
+    lanzaban `NoClassDefFoundError` al enumerar todos sus campos; con esta protección se intenta
+    buscar `mResources` directamente por nombre en esa clase y se continúa recorriendo las
+    superclases (`ContextThemeWrapper`, etc.) sin abortar `prepare()`.
+- **Manifiesto y tema v31**:
+  - `StubActivity` y `SecondaryStubActivity` añaden `colorMode|fontWeightAdjustment` a
+    `android:configChanges` para evitar recreaciones de la actividad Unity tras videos/cambios de
+    gama cromática (conservando `unity.render-outside-safearea=False` y el resto de atributos).
+  - `res/values-v31/styles.xml`: `BaseUnityTheme` vuelve a heredar de
+    `android:Theme.Material.Light.NoActionBar.Fullscreen` (en lugar de `Theme.Holo`).
+- **Aislamiento de `Intent` y enrutamiento (`InstrumentationHooks`, `GameRuntime`, `BootstrapActivity`)**:
+  - `InstrumentationHooks.getInjectedIntent(intent, stubClass)` construye un `Intent` contenedor
+    limpio sin duplicar los extras del `ClassLoader` del juego en el `Bundle` externo (evita
+    `BadParcelableException` si hooks OEM inspeccionan el `Intent`) y elimina flags destructivos
+    (`FLAG_ACTIVITY_CLEAR_TASK`, y `CLEAR_TOP`/`SINGLE_TOP` en `SecondaryStubActivity`).
+  - `BootstrapActivity` crea el `Intent` inicial con el `ComponentName` del paquete del juego
+    (`resolvedLauncherComponent`) y registra la actividad principal en `GameRuntime.install`.
+  - `GameRuntime.GameInstrumentation.wrap()` resuelve `Intent` implícitos cuyo destino pertenece al
+    juego, convierte autorreferencias a `StubActivity` hacia la actividad principal del juego, y
+    enruta los relanzamientos de la actividad principal hacia `StubActivity` (`singleTask`) en lugar
+    de duplicar Unity en `SecondaryStubActivity`. Además cubre `execStartActivity(..., UserHandle)`
+    para `String`, `execStartActivities` y `execStartActivitiesAsUser`.
+  - `GameRuntime.prepare()` tolera `NameNotFoundException` (actividades dinámicas/hotfix) con
+    fallback al tema de `ApplicationInfo` y actualiza `ContextThemeWrapper.mThemeResource` al ID del
+    tema del juego antes de aplicar `setTheme()`.
+- **Contexto, `PendingIntent`, GMS, JNI y `CrashDetector` en Android 11–12**:
+  - `CustomContextWrapper.create(...)` aísla el `@Override` de `getAttributionSource()` en una
+    subclase privada `Api31ContextWrapper` instanciada solo en API ≥ 31 (evita referencias a
+    `android.content.AttributionSource` en Android 10–11), mientras `getDataDir()`,
+    `getOpPackageName()` y `getBasePackageName()` delegan al contexto host (`fusionContext`).
+  - `ActivityManagerHooks` garantiza `PendingIntent.FLAG_IMMUTABLE` en API 31+ cuando el SDK omite
+    los flags de mutabilidad en `getIntentSender` / `getIntentSenderWithFeature`.
+  - `GameRuntime` amplía `isGmsCallingPackageError()` a los mensajes de UID/`AttributionSource` de
+    GMS/Firebase/Play y protege también hilos secundarios mediante un `UncaughtExceptionHandler` que
+    conserva el manejador previo (`CrashDetector`) para cualquier fallo real.
+  - `CrashDetector` se inicializa tanto en `SelectorActivity` (`onCreate` y `onResume`) como en
+    `BootstrapActivity` (`onCreate`, además de persistir `bootstrap_error_<ts>.txt` en
+    `failAndFinish`), inspecciona los últimos 5 registros de `ApplicationExitInfo` con deduplicación
+    por timestamp, y guarda `native_crash_<timestamp>.txt` para `REASON_CRASH_NATIVE` (además de
+    `anr_*` y `exit_info_<reason>_*` para `REASON_SIGNALED`, `REASON_LOW_MEMORY`, `REASON_EXIT_SELF`,
+    `REASON_OTHER`, etc.), drenando el stream por bloques con soporte para gzip, texto UTF-8 y
+    tombstone protobuf.
+  - **JNI (`dotnet.cpp`, `fusion.cpp`, `fusion_config.cpp`, `java.h`, `elf.cpp`)**: `hr` pasa de
+    `uint32_t` a `int32_t` en `dotnet_execute_assembly` (corrigiendo `hr >= 0` siempre verdadero que
+    anulaba el reintento W^X y saltaba a un `managedDelegate` no inicializado), se añaden guardas de
+    reentrancia y punteros nulos en `fusion_bootstrap_from_libmain` / `fusion_parse_config` /
+    `GET_JAVA_STRING`, y validación de tamaño mínimo ELF antes de `mmap` en `elf.cpp`.
+  - *Nota sobre inicio de sesión con Google*: `com.wpsdk.global` usa Google Sign-In nativo sin
+    fallback web al ocultar GMS, por lo que en entornos virtualizados debe utilizarse **Sign in with
+    Link Account** (no se incluye ocultación de GMS en `PackageManagerHooks`).

@@ -5,7 +5,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -172,7 +171,7 @@ public final class FastTranslatorConfig {
     }
 
     private static List<String> readLines(File file) throws IOException {
-        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        String text = new String(Utilities.readFileBytes(file), StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) text = text.substring(1);
         List<String> lines = new ArrayList<>();
         for (String line : text.split("\r\n|\n|\r", -1)) lines.add(line);
@@ -182,7 +181,7 @@ public final class FastTranslatorConfig {
     }
 
     private static String detectNewline(File file) throws IOException {
-        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        String text = new String(Utilities.readFileBytes(file), StandardCharsets.UTF_8);
         return text.contains("\r\n") ? "\r\n" : "\n";
     }
 

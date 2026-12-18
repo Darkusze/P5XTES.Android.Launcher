@@ -16,7 +16,7 @@ void build_tpa(const char *directory, std::string &tpaList);
 
 int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *auxFolders)
 {
-    entrypoint_fn managedDelegate;
+    entrypoint_fn managedDelegate = nullptr;
     if(config.IsMono){
         log(LogLevel::INFO, TAG, "using il2cpp2mono!");
         auto get_delegate =
@@ -57,7 +57,7 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
 
         setenv("DOTNET_ReadyToRun", "0", 1);
 
-        uint32_t hr = -1;
+        int32_t hr = -1;
         void *hostHandle = nullptr;
         unsigned int domainId = 0;
 
@@ -65,14 +65,14 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
         {
             hostHandle = nullptr;
             domainId = 0;
-            hr = coreclr_initialize(
+            hr = static_cast<int32_t>(coreclr_initialize(
                     config.runtimeDir.c_str(),            // AppDomain base path
                     "FusionHost",                      // AppDomain friendly name
                     sizeof(propertyKeys) / sizeof(char *),// Property count
                     propertyKeys,                         // Property names
                     propertyValues,                       // Property values
                     &hostHandle,                          // Host handle
-                    &domainId);                           // AppDomain ID
+                    &domainId));                          // AppDomain ID
 
             log_format(LogLevel::INFO, TAG,
                        "coreclr_initialize attempt {} -> hr={} ({:#010x}), hostHandle={}, domainId={}",
@@ -87,7 +87,7 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
                 break;
             }
 
-            if (attempt == 1 && hr == HR_INTERNAL_ERROR)
+            if (attempt == 1 && static_cast<uint32_t>(hr) == HR_INTERNAL_ERROR)
             {
                 // Retry with W^X enabled
                 setenv("DOTNET_EnableWriteXorExecute", "1", 1);
@@ -110,13 +110,13 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
         log_format(LogLevel::INFO, TAG, "Creating delegate for {}.{} in {}",
                    config.entryPointType, config.entryPointMethod, config.entryPointAssembly);
 
-        hr = coreclr_create_delegate(
+        hr = static_cast<int32_t>(coreclr_create_delegate(
                 hostHandle,
                 domainId,
                 config.entryPointAssembly.c_str(),
                 config.entryPointType.c_str(),
                 config.entryPointMethod.c_str(),
-                (void**)&managedDelegate);
+                (void**)&managedDelegate));
 
         if (hr >= 0)
         {
@@ -127,6 +127,11 @@ int dotnet_execute_assembly(const DotNetConfig& config, AuxPluginFolderList *aux
             log_format(LogLevel::ERROR, TAG, "coreclr_create_delegate failed - status: {}", hr);
             return hr;
         }
+    }
+
+    if (!managedDelegate) {
+        log(LogLevel::ERROR, TAG, "Managed delegate is null!");
+        return -1;
     }
 
     managedDelegate(auxFolders);

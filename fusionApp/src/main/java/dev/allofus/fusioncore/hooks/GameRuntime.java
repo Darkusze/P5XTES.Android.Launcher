@@ -84,7 +84,7 @@ public final class GameRuntime {
                 .loadClass(className).getDeclaredConstructor().newInstance();
         Method attach = android.app.Application.class.getDeclaredMethod("attach", Context.class);
         attach.setAccessible(true);
-        attach.invoke(application, new CustomContextWrapper(gameContext, fusionContext, application));
+        attach.invoke(application, CustomContextWrapper.create(gameContext, fusionContext, application));
         gameApplication = application;
         // Android installs the manifest's ContentProviders after Application.attach() and BEFORE
         // Application.onCreate(). Many SDKs initialise themselves from a provider (FirebaseInitProvider,
@@ -200,6 +200,10 @@ public final class GameRuntime {
     }
 
     public static void install(Context gameContext) throws ReflectiveOperationException {
+        install(gameContext, null);
+    }
+
+    public static void install(Context gameContext, String launcherClassName) throws ReflectiveOperationException {
         gameClassLoader = gameContext.getClassLoader();
         Class<?> threadClass = Class.forName("android.app.ActivityThread");
         Method currentThread = threadClass.getDeclaredMethod("currentActivityThread");
@@ -208,14 +212,18 @@ public final class GameRuntime {
         Field instrumentation = threadClass.getDeclaredField("mInstrumentation");
         instrumentation.setAccessible(true);
         Instrumentation original = (Instrumentation) instrumentation.get(thread);
-        if (!(original instanceof GameInstrumentation)) {
-            instrumentation.set(thread, new GameInstrumentation(original, gameContext));
+        if (original instanceof GameInstrumentation existing) {
+            existing.setMainLauncherClassName(launcherClassName);
+        } else {
+            instrumentation.set(thread, new GameInstrumentation(original, gameContext, launcherClassName));
         }
         guardMainLooperAgainstGmsPackageErrors();
+        guardBackgroundThreadsAgainstGmsPackageErrors();
         Log.i("GameRuntime", "Installed activity loading");
     }
 
     private static boolean mainLooperGuarded;
+    private static boolean backgroundThreadsGuarded;
 
     /**
      * Google Play Services checks that the package name a client claims belongs to the calling UID. The game's
@@ -245,14 +253,44 @@ public final class GameRuntime {
         });
     }
 
+    /**
+     * Same guard for worker threads (e.g. GoogleApiHandler / Firebase background executors): swallow only
+     * GMS calling-package SecurityExceptions on non-main threads, delegating every real crash to the
+     * previous handler (including CrashDetector).
+     */
+    private static synchronized void guardBackgroundThreadsAgainstGmsPackageErrors() {
+        if (backgroundThreadsGuarded) return;
+        backgroundThreadsGuarded = true;
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread mainThread = android.os.Looper.getMainLooper().getThread();
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            if (thread != mainThread && isGmsCallingPackageError(throwable)) {
+                Log.w("GameRuntime", "Ignored background GMS calling-package error on "
+                        + thread.getName() + ": " + throwable.getMessage());
+                return;
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, throwable);
+            }
+        });
+    }
+
     private static boolean isGmsCallingPackageError(Throwable error) {
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (!(t instanceof SecurityException)) continue;
             String message = String.valueOf(t.getMessage());
-            if (!message.contains("Unknown calling package name")) continue;
+            boolean packageMismatch = message.contains("Unknown calling package name")
+                    || message.contains("Calling uid")
+                    || message.contains("does not belong to uid")
+                    || message.contains("Specified package");
+            if (!packageMismatch) continue;
             for (StackTraceElement frame : t.getStackTrace()) {
                 String file = String.valueOf(frame.getFileName());
-                if (file.contains("com.google.android.gms") || frame.getClassName().startsWith("com.google.android.gms")) {
+                String cls = frame.getClassName();
+                if (file.contains("com.google.android.gms")
+                        || cls.startsWith("com.google.android.gms")
+                        || cls.startsWith("com.google.firebase")
+                        || cls.startsWith("com.google.android.play")) {
                     return true;
                 }
             }
@@ -263,12 +301,20 @@ public final class GameRuntime {
     private static final class GameInstrumentation extends Instrumentation {
         private final Instrumentation original;
         private final Context gameContext;
+        private volatile String mainLauncherClassName;
         private final Map<Activity, Intent> pendingIntents = Collections.synchronizedMap(new WeakHashMap<>());
         private final java.util.Set<Activity> gameActivities = Collections.newSetFromMap(new WeakHashMap<>());
 
-        GameInstrumentation(Instrumentation original, Context gameContext) {
+        GameInstrumentation(Instrumentation original, Context gameContext, String mainLauncherClassName) {
             this.original = original;
             this.gameContext = gameContext;
+            this.mainLauncherClassName = mainLauncherClassName;
+        }
+
+        void setMainLauncherClassName(String mainLauncherClassName) {
+            if (mainLauncherClassName != null) {
+                this.mainLauncherClassName = mainLauncherClassName;
+            }
         }
 
         @Override public Activity newActivity(ClassLoader loader, String name, Intent intent)
@@ -305,9 +351,35 @@ public final class GameRuntime {
         private void pinGameResources(Activity activity) {
             android.content.res.Resources gameRes = gameContext.getResources();
             for (Class<?> c = activity.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-                for (Field f : c.getDeclaredFields()) {
+                Field[] fields;
+                try {
+                    fields = c.getDeclaredFields();
+                } catch (LinkageError | TypeNotPresentException e) {
+                    // On API < 33, game/SDK Activity subclasses referencing newer framework types
+                    // (e.g. android.window.OnBackInvokedCallback) throw NoClassDefFoundError during
+                    // getDeclaredFields(). Fall back to a direct mResources lookup on this class and
+                    // keep walking superclasses (e.g. ContextThemeWrapper).
+                    Log.w("GameRuntime", "Skipping getDeclaredFields for " + c.getName() + ": " + e);
+                    try {
+                        Field direct = c.getDeclaredField("mResources");
+                        if (!java.lang.reflect.Modifier.isStatic(direct.getModifiers())
+                                && direct.getType() == android.content.res.Resources.class) {
+                            direct.setAccessible(true);
+                            direct.set(activity, gameRes);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    continue;
+                }
+                for (Field f : fields) {
                     if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                    if (f.getType() != android.content.res.Resources.class) continue;
+                    Class<?> fieldType;
+                    try {
+                        fieldType = f.getType();
+                    } catch (LinkageError | TypeNotPresentException ignored) {
+                        continue;
+                    }
+                    if (fieldType != android.content.res.Resources.class) continue;
                     try {
                         f.setAccessible(true);
                         f.set(activity, gameRes);
@@ -404,7 +476,7 @@ public final class GameRuntime {
                 Context fusionBase = activity.getBaseContext();
                 Field base = ContextWrapper.class.getDeclaredField("mBase");
                 base.setAccessible(true);
-                base.set(activity, new CustomContextWrapper(gameContext, fusionBase));
+                base.set(activity, CustomContextWrapper.create(gameContext, fusionBase));
                 String hostPackage = fusionBase.getPackageName();
                 String gamePackage = gameContext.getPackageName();
                 installWindowSessionHook(hostPackage, gamePackage);
@@ -429,11 +501,28 @@ public final class GameRuntime {
                 // game's resource ids (getIdentifier == 0 / "Resource ID #0x0").
                 resources.set(activity, gameContext.getResources());
                 pinGameResources(activity);
-                ActivityInfo info = gameContext.getPackageManager().getActivityInfo(
-                        new android.content.ComponentName(gameContext.getPackageName(), activity.getClass().getName()), 0);
+                ActivityInfo info = null;
+                try {
+                    info = gameContext.getPackageManager().getActivityInfo(
+                            new android.content.ComponentName(gameContext.getPackageName(), activity.getClass().getName()), 0);
+                } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                    Log.w("GameRuntime", "Activity not declared in game manifest: " + activity.getClass().getName(), e);
+                }
+                int themeRes = (info != null && info.getThemeResource() != 0)
+                        ? info.getThemeResource()
+                        : gameContext.getApplicationInfo().theme;
+                if (themeRes == 0) {
+                    themeRes = android.R.style.Theme_Black_NoTitleBar;
+                }
                 android.content.res.Resources.Theme theme = activity.getResources().newTheme();
-                theme.applyStyle(info.getThemeResource() != 0 ? info.getThemeResource()
-                        : android.R.style.Theme_Black_NoTitleBar, true);
+                theme.applyStyle(themeRes, true);
+                try {
+                    Field themeResourceField = ContextThemeWrapper.class.getDeclaredField("mThemeResource");
+                    themeResourceField.setAccessible(true);
+                    themeResourceField.setInt(activity, themeRes);
+                } catch (Throwable t) {
+                    Log.w("GameRuntime", "Could not update mThemeResource", t);
+                }
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     activity.setTheme(theme);
                 } else {
@@ -562,9 +651,22 @@ public final class GameRuntime {
                             .append(activity.getClass().getMethod("getAssets").getDeclaringClass().getName()).append('\n');
                     sb.append("getBaseContext=").append(describe(activity.getBaseContext())).append('\n');
                     for (Class<?> c = activity.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
-                        for (Field f : c.getDeclaredFields()) {
+                        Field[] fields;
+                        try {
+                            fields = c.getDeclaredFields();
+                        } catch (LinkageError | TypeNotPresentException e) {
+                            sb.append("  class ").append(c.getName())
+                                    .append(" getDeclaredFields failed: ").append(e.getClass().getSimpleName()).append('\n');
+                            continue;
+                        }
+                        for (Field f : fields) {
                             if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                            Class<?> t = f.getType();
+                            Class<?> t;
+                            try {
+                                t = f.getType();
+                            } catch (LinkageError | TypeNotPresentException ignored) {
+                                continue;
+                            }
                             if (t != android.content.res.Resources.class && t != Context.class
                                     && t != android.content.res.Configuration.class
                                     && t != android.content.res.AssetManager.class) continue;
@@ -609,7 +711,14 @@ public final class GameRuntime {
                         Class<?> c = Class.forName(className, false, gameContext.getClassLoader());
                         sb.append("R class ").append(className).append(" found\n");
                         int shown = 0;
-                        for (Field f : c.getFields()) {
+                        Field[] fields;
+                        try {
+                            fields = c.getFields();
+                        } catch (LinkageError | TypeNotPresentException e) {
+                            sb.append("  getFields failed: ").append(e.getClass().getSimpleName()).append('\n');
+                            continue;
+                        }
+                        for (Field f : fields) {
                             if (f.getType() != int.class || shown >= 30) continue;
                             String name = f.getName();
                             if (!name.toLowerCase().contains("login")) continue;
@@ -728,16 +837,52 @@ public final class GameRuntime {
         }
 
         private Intent wrap(Intent intent) {
-            if (intent == null || intent.getComponent() == null || InstrumentationHooks.isDynamicIntent(intent)) return intent;
-            String packageName = intent.getComponent().getPackageName();
-            String className = intent.getComponent().getClassName();
-            if (!packageName.equals(gameContext.getPackageName()) &&
-                    !packageName.equals(dev.allofus.fusioncore.BuildConfig.APPLICATION_ID)) return intent;
-            if (className.startsWith("dev.allofus.fusioncore.")) return intent;
-            Intent wrapped = InstrumentationHooks.getInjectedIntent(intent);
-            wrapped.setComponent(new android.content.ComponentName(
-                    dev.allofus.fusioncore.BuildConfig.APPLICATION_ID,
-                    dev.allofus.fusioncore.SecondaryStubActivity.class.getName()));
+            if (intent == null || InstrumentationHooks.isDynamicIntent(intent)) return intent;
+            String gamePackage = gameContext.getPackageName();
+            String hostPackage = dev.allofus.fusioncore.BuildConfig.APPLICATION_ID;
+            Intent targetIntent = intent;
+
+            if (targetIntent.getComponent() == null) {
+                try {
+                    android.content.pm.ResolveInfo resolved = gameContext.getPackageManager().resolveActivity(targetIntent, 0);
+                    if (resolved != null && resolved.activityInfo != null
+                            && gamePackage.equals(resolved.activityInfo.packageName)) {
+                        targetIntent = new Intent(targetIntent);
+                        targetIntent.setComponent(new android.content.ComponentName(
+                                gamePackage, resolved.activityInfo.name));
+                    }
+                } catch (Throwable t) {
+                    Log.w("GameRuntime", "Could not resolve implicit activity intent", t);
+                }
+            }
+
+            if (targetIntent.getComponent() == null) return intent;
+
+            String packageName = targetIntent.getComponent().getPackageName();
+            String className = targetIntent.getComponent().getClassName();
+            if (!packageName.equals(gamePackage) && !packageName.equals(hostPackage)) return intent;
+
+            if (dev.allofus.fusioncore.StubActivity.class.getName().equals(className)) {
+                if (mainLauncherClassName == null) return intent;
+                targetIntent = new Intent(targetIntent);
+                targetIntent.setComponent(new android.content.ComponentName(gamePackage, mainLauncherClassName));
+                className = mainLauncherClassName;
+            } else if (className.startsWith("dev.allofus.fusioncore.")) {
+                return intent;
+            }
+
+            Class<?> stubClass = (mainLauncherClassName != null && mainLauncherClassName.equals(className))
+                    ? dev.allofus.fusioncore.StubActivity.class
+                    : dev.allofus.fusioncore.SecondaryStubActivity.class;
+            return InstrumentationHooks.getInjectedIntent(targetIntent, stubClass);
+        }
+
+        private Intent[] wrapArray(Intent[] intents) {
+            if (intents == null) return null;
+            Intent[] wrapped = new Intent[intents.length];
+            for (int i = 0; i < intents.length; i++) {
+                wrapped[i] = wrap(intents[i]);
+            }
             return wrapped;
         }
 
@@ -775,6 +920,45 @@ public final class GameRuntime {
         public ActivityResult execStartActivity(Context who, IBinder thread, IBinder token,
                                                Activity target, Intent intent, int code, Bundle options, UserHandle user) {
             return start(Activity.class, who, thread, token, target, intent, code, options, user);
+        }
+        public ActivityResult execStartActivity(Context who, IBinder thread, IBinder token,
+                                               String target, Intent intent, int code, Bundle options, UserHandle user) {
+            return start(String.class, who, thread, token, target, intent, code, options, user);
+        }
+
+        public void execStartActivities(Context who, IBinder contextThread, IBinder token,
+                                        Activity target, Intent[] intents, Bundle options) {
+            try {
+                Method method = Instrumentation.class.getDeclaredMethod("execStartActivities",
+                        Context.class, IBinder.class, IBinder.class, Activity.class, Intent[].class, Bundle.class);
+                method.setAccessible(true);
+                method.invoke(original, who, contextThread, token, target, wrapArray(intents), options);
+            } catch (InvocationTargetException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                if (cause instanceof Error) throw (Error) cause;
+                throw new IllegalStateException("Cannot launch activities", cause);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot dispatch activities", e);
+            }
+        }
+
+        public int execStartActivitiesAsUser(Context who, IBinder contextThread, IBinder token,
+                                             Activity target, Intent[] intents, Bundle options, int userId) {
+            try {
+                Method method = Instrumentation.class.getDeclaredMethod("execStartActivitiesAsUser",
+                        Context.class, IBinder.class, IBinder.class, Activity.class, Intent[].class, Bundle.class, int.class);
+                method.setAccessible(true);
+                Object result = method.invoke(original, who, contextThread, token, target, wrapArray(intents), options, userId);
+                return result instanceof Integer code ? code : 0;
+            } catch (InvocationTargetException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                if (cause instanceof Error) throw (Error) cause;
+                throw new IllegalStateException("Cannot launch activities", cause);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot dispatch activities", e);
+            }
         }
     }
 }

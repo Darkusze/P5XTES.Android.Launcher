@@ -21,6 +21,17 @@ public class CustomContextWrapper extends ContextWrapper {
     Context gameContext;
     private final Context applicationContext;
 
+    public static CustomContextWrapper create(Context gameContext, Context fusionContext) {
+        return create(gameContext, fusionContext, dev.allofus.fusioncore.hooks.GameRuntime.getGameApplication());
+    }
+
+    public static CustomContextWrapper create(Context gameContext, Context fusionContext, Application application) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return new Api31ContextWrapper(gameContext, fusionContext, application);
+        }
+        return new CustomContextWrapper(gameContext, fusionContext, application);
+    }
+
     public CustomContextWrapper(Context gameContext, Context fusionContext) {
         this(gameContext, fusionContext, dev.allofus.fusioncore.hooks.GameRuntime.getGameApplication());
     }
@@ -34,7 +45,7 @@ public class CustomContextWrapper extends ContextWrapper {
         } else {
             Application fusionApplication = (Application) fusionContext.getApplicationContext();
             GameApplication gameApplication = new GameApplication(fusionApplication);
-            gameApplication.attach(new CustomContextWrapper(gameContext, fusionApplication, gameApplication));
+            gameApplication.attach(create(gameContext, fusionApplication, gameApplication));
             this.applicationContext = gameApplication;
         }
         this.getApplicationInfo().dataDir = Utilities.getExternalFusionCoreDirectory(gameContext.getPackageName(), "PersistentData").getAbsolutePath();
@@ -162,6 +173,11 @@ public class CustomContextWrapper extends ContextWrapper {
     }
 
     @Override
+    public File getDataDir() {
+        return this.fusionContext.getDataDir();
+    }
+
+    @Override
     @androidx.annotation.NonNull
     public String getOpPackageName() {
         return this.fusionContext.getPackageName();
@@ -198,6 +214,19 @@ public class CustomContextWrapper extends ContextWrapper {
     @Override
     public File[] getObbDirs() {
         return this.fusionContext.getObbDirs();
+    }
+
+    @androidx.annotation.RequiresApi(api = Build.VERSION_CODES.S)
+    private static final class Api31ContextWrapper extends CustomContextWrapper {
+        Api31ContextWrapper(Context gameContext, Context fusionContext, Application application) {
+            super(gameContext, fusionContext, application);
+        }
+
+        @Override
+        @androidx.annotation.NonNull
+        public android.content.AttributionSource getAttributionSource() {
+            return this.fusionContext.getAttributionSource();
+        }
     }
 
     private static final class GameApplication extends Application {

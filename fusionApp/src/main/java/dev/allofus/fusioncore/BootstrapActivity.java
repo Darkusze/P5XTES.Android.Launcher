@@ -33,7 +33,6 @@ import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -42,6 +41,7 @@ import dev.allofus.fusioncore.hooks.ActivityManagerHooks;
 import dev.allofus.fusioncore.hooks.NotificationManagerHooks;
 import dev.allofus.fusioncore.hooks.PackageManagerHooks;
 import dev.allofus.fusioncore.hooks.GameRuntime;
+import dev.allofus.fusioncore.tools.CrashDetector;
 import dev.allofus.fusioncore.tools.FusionConfig;
 import dev.allofus.fusioncore.tools.GlobalMetadata;
 import dev.allofus.fusioncore.tools.Il2CppApiMapper;
@@ -85,6 +85,7 @@ public class BootstrapActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashDetector.init(this);
         setContentView(R.layout.activity_bootstrap);
         statusView = findViewById(R.id.bootstrap_status);
         progressDetailsView = findViewById(R.id.bootstrap_progress_details);
@@ -181,17 +182,18 @@ public class BootstrapActivity extends AppCompatActivity {
         }
 
         setPhaseStatus(getString(R.string.bootstrap_status_installing_hooks));
+        final ComponentName resolvedLauncherComponent = launcherComponent;
         try {
             PackageManagerHooks.install(getApplicationContext(), gameContext);
             ActivityManagerHooks.install(getApplicationContext(), gameContext);
             NotificationManagerHooks.install(getApplicationContext(), gameContext);
-            GameRuntime.install(gameContext);
+            GameRuntime.install(gameContext, resolvedLauncherComponent.getClassName());
         } catch (Exception e) {
             failAndFinish("Failed to install base hooks", e);
             return;
         }
 
-        var className = launcherComponent.getClassName();
+        var className = resolvedLauncherComponent.getClassName();
         final Context preparedGameContext = gameContext;
 
         try {
@@ -200,7 +202,8 @@ public class BootstrapActivity extends AppCompatActivity {
             runOnMainThread(() -> {
                 try {
                     GameRuntime.initializeApplication(preparedGameContext, getApplicationContext());
-                    var intent = new Intent(this, launcherClass);
+                    var intent = new Intent();
+                    intent.setComponent(resolvedLauncherComponent);
 
                     // Using the stub activity intent here avoids one extra layer of hooks running.
                     // Its not necessary but could be more performant.
@@ -288,6 +291,7 @@ public class BootstrapActivity extends AppCompatActivity {
     }
 
     private void failAndFinish(String message, Throwable error) {
+        CrashDetector.logBootstrapError(this, message, error);
         runOnMainThread(() -> {
             if (error != null) {
                 Log.e(TAG, message, error);
@@ -611,7 +615,7 @@ public class BootstrapActivity extends AppCompatActivity {
 
             if (!cleanExt.isEmpty()) {
                 String mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(cleanExt);
-                intent.setType(Objects.requireNonNullElse(mimeType, "*/*"));
+                intent.setType(mimeType != null ? mimeType : "*/*");
             } else {
                 intent.setType("*/*");
             }

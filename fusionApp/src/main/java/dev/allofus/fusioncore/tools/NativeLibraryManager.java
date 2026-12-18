@@ -6,7 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Array;
 import java.io.File;
 import java.util.Collection;
-import java.util.List;
+import java.util.Collections;
 import android.system.Os;
 import dalvik.system.BaseDexClassLoader;
 import java.util.ArrayList;
@@ -95,7 +95,7 @@ public class NativeLibraryManager {
         Field elementsField = pathList.getClass().getDeclaredField("nativeLibraryPathElements");
         elementsField.setAccessible(true);
         int previousCount = Array.getLength(elementsField.get(pathList));
-        addNativePath.invoke(pathList, List.of(path));
+        addNativePath.invoke(pathList, Collections.singletonList(path));
         Object elements = elementsField.get(pathList);
         int count = Array.getLength(elements);
         if (count == previousCount) return;

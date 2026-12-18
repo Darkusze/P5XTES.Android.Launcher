@@ -245,6 +245,7 @@ public class SelectorActivity extends AppCompatActivity {
         super.onResume();
         refreshUpdateBanner();
         if (pendingLaunchPackage != null && hasExternalStorageManagerAccess()) {
+            CrashDetector.init(this);
             String packageName = pendingLaunchPackage;
             pendingLaunchPackage = null;
             launchBootstrap(packageName);

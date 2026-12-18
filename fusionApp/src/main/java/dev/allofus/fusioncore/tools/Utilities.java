@@ -11,7 +11,9 @@ import android.view.WindowInsets;
 import androidx.annotation.Nullable;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -179,9 +181,27 @@ public class Utilities {
         return latest;
     }
 
+    /** API 24+ compatible replacement for InputStream.readAllBytes() (which requires API 33+). */
+    public static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = in.read(buffer)) != -1) {
+            out.write(buffer, 0, count);
+        }
+        return out.toByteArray();
+    }
+
+    /** API 24+ compatible replacement for Files.readAllBytes(file.toPath()) (which requires API 26+). */
+    public static byte[] readFileBytes(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            return readAllBytes(in);
+        }
+    }
+
     private static String readMarker(File marker) {
-        try (InputStream in = new java.io.FileInputStream(marker)) {
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            return new String(readFileBytes(marker), java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException e) {
             return null;
         }

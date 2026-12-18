@@ -96,11 +96,32 @@ public class InstrumentationHooks {
         return null;
     }
 
+    /**
+     * Wraps a game activity intent inside a host stub intent without copying game-classloader
+     * extras into the outer Bundle (prevents BadParcelableException if system/OEM hooks inspect
+     * the outer Intent on Android 12 / Realme UI) and without propagating task-clearing flags onto
+     * SecondaryStubActivity.
+     */
     static Intent getInjectedIntent(Intent intent) {
-        Intent newIntent = new Intent(intent);
+        return getInjectedIntent(intent, StubActivity.class);
+    }
+
+    static Intent getInjectedIntent(Intent intent, Class<?> stubActivityClass) {
+        Intent newIntent = new Intent();
+        newIntent.setComponent(new ComponentName(BuildConfig.APPLICATION_ID, stubActivityClass.getName()));
+        if (intent != null) {
+            int flags = intent.getFlags();
+            if (stubActivityClass != StubActivity.class) {
+                flags &= ~(Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            } else {
+                flags &= ~Intent.FLAG_ACTIVITY_CLEAR_TASK;
+            }
+            newIntent.setFlags(flags);
+            newIntent.putExtra(EXTRA_ORIGINAL_INTENT, new Intent(intent));
+        }
         newIntent.putExtra(EXTRA_IS_DYNAMIC_ACTIVITY, true);
-        newIntent.putExtra(EXTRA_ORIGINAL_INTENT, intent);
-        newIntent.setComponent(new ComponentName(BuildConfig.APPLICATION_ID, StubActivity.class.getName()));
         return newIntent;
     }
 

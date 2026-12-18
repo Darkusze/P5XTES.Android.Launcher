@@ -22,6 +22,10 @@ uintptr_t get_rva_from_sym_file(const char* filepath, const char* target_symbol)
     if (fd < 0) return 0;
 
     off_t size = lseek(fd, 0, SEEK_END);
+    if (size < static_cast<off_t>(sizeof(Elf_Ehdr))) {
+        close(fd);
+        return 0;
+    }
     uint8_t* map = (uint8_t*)mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);
 

@@ -147,6 +147,14 @@ FusionConfig fusion_parse_config(JNIEnv *env, jobject jFusionConfig)
 {
     FusionConfig config{};
 
+    if (!jFusionConfig)
+    {
+        log(LogLevel::ERROR, TAG, "jFusionConfig is null!");
+        config.initialized = false;
+        config.useOriginalLibUnity = true;
+        return config;
+    }
+
     jclass configClass = find_class_in_app_classloader(env,
                                                        "dev/allofus/fusioncore/tools/FusionConfig");
     if (!configClass)

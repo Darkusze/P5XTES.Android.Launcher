@@ -75,14 +75,14 @@
     <activity
         android:name="dev.allofus.fusioncore.SecondaryStubActivity"
         android:theme="@style/UnityThemeSelector"
-        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
+        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density|colorMode|fontWeightAdjustment"
         android:hardwareAccelerated="true"
         android:launchMode="standard"
         android:exported="false" />
     <activity
         android:name="dev.allofus.fusioncore.StubActivity"
         android:theme="@style/UnityThemeSelector"
-        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
+        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density|colorMode|fontWeightAdjustment"
         android:hardwareAccelerated="true"
         android:launchMode="singleTask"
         android:exported="false" />

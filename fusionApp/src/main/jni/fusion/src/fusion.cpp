@@ -19,6 +19,7 @@
 namespace fs = std::filesystem;
 
 FusionConfig runtime_config;
+static bool bootstrapped = false;
 
 static bool execute_fusion_config(const FusionConfig &config)
 {
@@ -58,7 +59,10 @@ static bool execute_fusion_config(const FusionConfig &config)
     else{
         patchedLibIl2Cpp = codeCache / "libil2cpp.so";
         fs::path libIl2Cpp = gameLibsPath / "libil2cpp.so";
-        allocate_setup_injected(libIl2Cpp.c_str(), patchedLibIl2Cpp.c_str(), 1024 * 1024);
+        if (!allocate_setup_injected(libIl2Cpp.c_str(), patchedLibIl2Cpp.c_str(), 1024 * 1024)) {
+            log(LogLevel::ERROR, TAG, "allocate_setup_injected failed; cannot prepare trampoline pool.");
+            return false;
+        }
     }
     if (config.useOriginalLibUnity)
     {
@@ -76,6 +80,7 @@ static bool execute_fusion_config(const FusionConfig &config)
     libmain_set_override_il2cpp_path(patchedPath.c_str());
     libmain_set_override_unity_path(libUnityPath.c_str());
 
+    bootstrapped = true;
     log(LogLevel::INFO, TAG, "FusionCore bootstrap finished successfully.");
     return true;
 }
@@ -162,12 +167,23 @@ int il2cpp_init_hook(char *domain_name)
 
 extern "C" [[maybe_unused]] bool fusion_bootstrap_from_libmain(JNIEnv *env)
 {
-    (void) env;
+    if (bootstrapped) {
+        log(LogLevel::WARN, TAG, "FusionCore already bootstrapped in this process; reusing existing runtime.");
+        return true;
+    }
 
     log(LogLevel::INFO, TAG, "FusionCore bootstrap starting...");
     jobject javaConfig = get_fusion_config(env);
+    if (!javaConfig) {
+        log(LogLevel::ERROR, TAG, "get_fusion_config returned null; aborting Fusion bootstrap.");
+        return false;
+    }
     FusionConfig config = fusion_parse_config(env, javaConfig);
     env->DeleteLocalRef(javaConfig);
+    if (!config.initialized) {
+        log(LogLevel::ERROR, TAG, "Failed to parse FusionConfig; aborting Fusion bootstrap.");
+        return false;
+    }
 
     log(LogLevel::INFO, TAG, "Executing Fusion bootstrap from libmain namespace...");
     if (!execute_fusion_config(config)) {
@@ -183,6 +199,7 @@ extern "C" [[maybe_unused]] bool fusion_bootstrap_from_libmain(JNIEnv *env)
         return false;
     }
     if(runtime_config.isIl2Cpp2Mono){
+        bootstrapped = true;
         setLoadingState(false);
         log(LogLevel::WARN, TAG, "BepInEx is currently disabled in il2cpp2mono.");
         return true;
@@ -218,6 +235,7 @@ extern "C" [[maybe_unused]] bool fusion_bootstrap_from_libmain(JNIEnv *env)
     log(LogLevel::INFO, TAG, "Installing il2cpp hooks...");
     il2cpp_install_init_hook(il2cpp_init_hook);
     log(LogLevel::INFO, TAG, "il2cpp hooks installed successfully!");
+    bootstrapped = true;
     log(LogLevel::INFO, TAG, "FusionCore bootstrap finished successfully.");
     return true;
 }

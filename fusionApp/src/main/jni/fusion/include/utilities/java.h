@@ -5,9 +5,17 @@
 
 #define GET_JAVA_STRING(env, javaString, assignment) \
     do { \
-        const char *chars = (env)->GetStringUTFChars(javaString, nullptr); \
-        assignment = std::string(chars); \
-        (env)->ReleaseStringUTFChars(javaString, chars); \
+        if (javaString) { \
+            const char *chars = (env)->GetStringUTFChars(javaString, nullptr); \
+            if (chars) { \
+                assignment = std::string(chars); \
+                (env)->ReleaseStringUTFChars(javaString, chars); \
+            } else { \
+                assignment.clear(); \
+            } \
+        } else { \
+            assignment.clear(); \
+        } \
     } while(0)
 
 JNIEnv* getJNIEnv();
